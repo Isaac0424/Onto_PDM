@@ -185,4 +185,22 @@ OPMS 에는 조립품 · 가공품 분류와 등록 경로가 없어 판 · 모�
 - 질의: SC-1 너트 P-…22 → 영향 BOM 개정 4개(체결 세트 · 모듈의 R00 · R01), 작업지시 3건, 미입고 발주 120, 재고 로트 2개. SC-2 상판 → 모듈 R00 · R01, 일련번호 71 이후 범위에서 `WO-FX-0002` 부분 · `WO-FX-0003` 전부. 체결 세트 R00 vs R01 개정 비교(볼트 제거 · 플랜지볼트 추가 · 와셔 8 → 4)
 - 일부러 망가뜨린 데이터에서 새 검사 36개가 각각 위반을 잡고, 예시 데이터는 위반으로 잡히지 않는다
 
-확인하지 **못한** 것: 실제 OPMS DB 와의 결합(시험은 대역 위에서 돌렸다), 발행기(`backend/src/onto_pdm/graph/publisher.py`)가 이 라벨들을 쓰는 것(다음 단계, 아직 없다), 승인 전 지시를 그래프에 올리는 안(승인본만 올린다).
+확인하지 **못한** 것: 실제 OPMS DB 와의 결합(시험은 대역 위에서 돌렸다), 발행기를 사용자의 공유 Neo4j(OPMS 개발 DB)에 실제로 돌려 본 것(9.4절 — 일회용 컨테이너에서만 시험한다), 승인 전 지시를 그래프에 올리는 안(승인본만 올린다).
+
+### 9.4 발행기 (승인된 변경 지시 → 이 라벨들)
+
+승인된 `ChangeOrder` 하나를 이 장의 라벨로 올리는 코드다. 같은 승인본을 다시 올려도 결과가 같다.
+
+| 부분 | 파일 | 하는 일 |
+|---|---|---|
+| 내보내기 | `backend/src/onto_pdm/graph/change_export.py` `export_change_publication(pdm, changes, order_code)` | 저장소(`PdmStore` + `ChangeStore`)를 **읽기만** 해서 올릴 데이터(`graph/change_contract.py` 의 `ChangePublication`)를 만든다. 승인(`approved` · `implemented`) 전이면 `ValueError` |
+| 올리기 | `backend/src/onto_pdm/graph/changes_publisher.py` `publish_change_data(driver, data)` | 한 트랜잭션: 제품 승인 BOM → 요청 · 지시 · 대상 · 적용 범위 · 영향 발견 · 처분 · 검토 · 개정 수치 · 체결부 · 외부 사본 → `checks.cypher` + `changes-checks.cypher` 검사. 위반이 하나라도 있으면 롤백(`GraphPublishError("check_failed")`) |
+| 합친 입구 | `backend/src/onto_pdm/graph/change_publish.py` `publish_change_order(driver, pdm, changes, order_code)` | 내보내기 + 올리기 |
+
+- **무엇을 올리나**: 키 이름은 [neo4j/changes-schema.cypher](../neo4j/changes-schema.cypher) 그대로(`ChangeRequest.code` · `ChangeOrder.code` · `target_key` · `scope_key` · `finding_key` · `disposition_key` · `review_key` · `attr_key` · `joint_key` · `wo_no` · `po_line_key` · `lot_key`). 영향 발견은 **승인된 분석 실행**(`approved_run_id`)의 것과, 그것이 `SUPERSEDES` 하는 이전 실행의 같은 발견이다. 처분은 그 발견에 걸린 유효한 것만 올린다.
+- **외부 사본**: 작업지시 · 발주 항목 · 재고 로트는 **영향 발견이 `AFFECTS` 로 가리키는 것만** 올린다. `source_system`(`ERP` · `MES` · `fixture`)과 `as_of` 는 그대로 보존한다. `fixture` 는 시험 · 시연(`PDM_FIXTURE=brk-m8`, CLI `--fixture`)에서만 생긴다.
+- **PDM 이 소유하지 않는 것은 읽기만**: `:Part` · `:Concept` 등 OPMS 라벨에는 MATCH 만 하고 라벨도 속성도 달지 않는다. 관계 끝점이 그래프에 없으면(예: 개정 id) 조용히 건너뛰지 않고 `reference_missing` 으로 멈춘다.
+- **OPMS 품번이 없는 품목**: 가공품 · 조립품(`item_type` 이 `part` · `assembly`)이 OPMS 품번 꼴(`P-` + 숫자 11자리)이 아닌 품목 번호를 가지면 `opms_registered = false` + `item_no` 로 `:Part` 없이 올린다(9.2절). 규격품이 `:Part` 없이 오면 여전히 `part_missing` 이다.
+- **올리는 시점**: 승인(`POST /changes/{id}/approve`)이 성공한 **뒤** 서비스가 훅을 부른다. 정본(승인된 지시 · 새 개정)은 이미 확정이고 그래프는 파생 복제본이라, **발행이 실패해도 승인은 되돌리지 않는다**(감사 기록에 `change.graph_publish_failed`, 성공하면 `change.graph_published` 와 쓴 개수). 훅은 **기본으로 꺼져 있다**: `PDM_GRAPH_PUBLISH=1` 이고 `PDM_NEO4J_URI` 가 있을 때만 켜지며(접속 정보는 `PDM_NEO4J_USER` · `PDM_NEO4J_PASSWORD` 환경변수로만 받고 출력하지 않는다), 드라이버는 처음 올릴 때 만든다.
+- **다시 올리기(재시도)**: 서비스 `publish_to_graph(session, code)`(승인자 · 관리자, 승인 전이면 409 `CHANGE_NOT_APPROVED`, 훅이 없으면 503 `GRAPH_NOT_CONFIGURED`) 또는 CLI `onto-pdm graph publish-change CO-… --fixture brk-m8 --variant sc2`. 스키마가 없으면 먼저 `onto-pdm graph init`(`changes-schema.cypher` 포함).
+- **아직 없는 것**: 승인과 같은 트랜잭션의 `outbox`(`aggregate = 'change_order'`)로 보내는 경로 — PG 저장소가 연결돼야 한다. CLI 는 PG 저장소가 없어 `--fixture` 일 때만 지시를 읽는다.

@@ -78,3 +78,13 @@ def schema_statements() -> list[str]:
 
 def check_statements() -> dict[str, str]:
     return named_blocks((neo4j_dir() / "checks.cypher").read_text(encoding="utf-8"))
+
+
+def changes_schema_statements() -> list[str]:
+    """neo4j/changes-schema.cypher (변경 영향 분석 라벨의 제약 · 인덱스). schema.cypher 다음에 적용한다."""
+    return split_statements((neo4j_dir() / "changes-schema.cypher").read_text(encoding="utf-8"))
+
+
+def changes_check_statements() -> dict[str, str]:
+    """neo4j/changes-checks.cypher (변경 영향 분석 검사). checks.cypher 와 같은 트랜잭션에서 돌린다."""
+    return named_blocks((neo4j_dir() / "changes-checks.cypher").read_text(encoding="utf-8"))

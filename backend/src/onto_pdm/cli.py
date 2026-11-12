@@ -80,5 +80,82 @@ def graph_publish(
     typer.echo(json.dumps(counts, ensure_ascii=False))
 
 
+_DISPOSITION_FOR = {"work_order": "apply_new", "purchase_order_line": "amend", "stock_lot": "use_up"}
+
+
+def _approve_fixture_order(service, pdm, code: str) -> None:  # type: ignore[no-untyped-def]
+    """시험용 픽스처 지시를 서비스의 정식 경로로 승인한다(분석 → 처분 → 제출 → 검토 → 승인). 시험 · 시연 전용이다."""
+    from onto_pdm.contracts import ChangeReviewIn, ChangeScopeIn, ChangeScopesIn, ChangeTargetIn, DispositionIn
+    from onto_pdm.store.base import Session
+
+    lee, choi = Session(user=pdm.find_user("lee")), Session(user=pdm.find_user("choi"))
+    if code == "CO-2026-0002" and not any(t.change_kind == "replace" for t in service.get_detail(lee, code).targets):
+        # SC-2: 상판만 12 mm 로 키우면 그립 부족(blocked)이라 승인할 수 없다 — 볼트를 플랜지 M8x40 으로 바꾸는 대상을 더한 구성이 승인 가능한 안이다
+        tid = service.add_target(lee, code, ChangeTargetIn(change_kind="replace", item_no="P-00000000001", replacement_item_no="P-00000000015",
+                                                           parent_revision="R00")).id
+        service.set_scope(lee, code, tid, ChangeScopesIn(scopes=[ChangeScopeIn(site=s, serial_from=71, effective_from="2026-12-01") for s in ("S1", "S2")]))
+    run = service.run_impact(lee, code)
+    for f in run.findings:
+        if f.severity == "affected":
+            action = _DISPOSITION_FOR.get(f.kind, "review_with_design")
+            service.put_disposition(lee, code, f.id, DispositionIn(action=action, reason="시험 결정(픽스처 자동 승인)"))
+    service.submit(lee, code)
+    for who, function in ((lee, "design"), (choi, "purchasing"), (choi, "production")):
+        service.add_review(who, code, ChangeReviewIn(function=function, verdict="approve"))
+    service.approve(choi, code)
+
+
+@graph_app.command("publish-change")
+def graph_publish_change(
+    order: Annotated[str, typer.Argument(help="승인된 변경 지시 코드 (예: CO-2026-0002)")],
+    fixture: Annotated[str | None, typer.Option(help="시험용 세계를 메모리에 올린다 (brk-m8). 앱 데이터가 아니다")] = None,
+    variant: Annotated[str, typer.Option(help="--fixture 일 때의 변형: base | sc1 | sc2")] = "sc2",
+    uri: Annotated[str, typer.Option(envvar="NEO4J_URI")] = "bolt://127.0.0.1:7687",
+    user: Annotated[str | None, typer.Option(envvar="NEO4J_USER")] = None,
+    password: Annotated[str | None, typer.Option(envvar="NEO4J_PASSWORD")] = None,
+) -> None:
+    """승인된 변경 지시(영향 발견 · 처분 · 검토 · 적용 범위 포함)를 Neo4j 에 올린다 (MERGE 멱등, 검사 위반이면 롤백).
+
+    아직 PG 저장소가 연결되지 않아 `--fixture brk-m8` 일 때만 지시를 읽을 수 있다. 픽스처 지시는 서비스의 승인 경로로 승인한 뒤 올린다.
+    """
+    from onto_pdm.changes.fixtures import brk_m8, empty_seed
+    from onto_pdm.changes.service import ChangeService
+    from onto_pdm.changes.store import InMemoryChangeStore
+    from onto_pdm.errors import ApiException
+    from onto_pdm.graph import GraphPublishError, publish_change_order
+    from onto_pdm.opms import reader_from_env
+    from onto_pdm.store.memory import InMemoryPdmStore
+
+    if fixture != brk_m8.FIXTURE_NAME:
+        typer.echo("PG 저장소가 아직 연결되지 않았어요. `--fixture brk-m8` 로 시험용 세계를 올려서 쓰세요.", err=True)
+        raise typer.Exit(2)
+    pdm, changes = InMemoryPdmStore(empty_seed()), InMemoryChangeStore()
+    try:
+        brk_m8.load_brk_m8(pdm, changes, variant)  # type: ignore[arg-type]
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    opms = reader_from_env()
+    try:
+        service = ChangeService(pdm, changes, opms)
+        got = changes.get_order(order)
+        if got is None:
+            typer.echo(f"CHANGE_NOT_FOUND: {order} 이(가) 없습니다", err=True)
+            raise typer.Exit(1)
+        if got.status not in ("approved", "implemented"):
+            _approve_fixture_order(service, pdm, order)
+        with _driver(uri, user, password) as driver:
+            counts = publish_change_order(driver, pdm, changes, order)
+    except ApiException as e:
+        typer.echo(f"{e.code}: {e}", err=True)
+        raise typer.Exit(1) from e
+    except GraphPublishError as e:
+        typer.echo(f"{e.code}: {e}", err=True)
+        raise typer.Exit(1) from e
+    finally:
+        opms.close()
+    typer.echo(json.dumps(counts, ensure_ascii=False))
+
+
 def main() -> None:  # pragma: no cover
     sys.exit(app())

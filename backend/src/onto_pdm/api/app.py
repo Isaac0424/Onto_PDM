@@ -7,9 +7,9 @@ prefix 는 /api/v1/pdm. 응답은 snake_case 이고, 값이 없는 필드는 nul
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 
@@ -154,6 +154,38 @@ def build_router() -> APIRouter:
     return r
 
 
+def _graph_publisher_from_env(
+    e: Mapping[str, str], store: PdmStore, changes: ChangeStore,
+) -> tuple[Callable[[str], dict[str, int]] | None, Callable[[], None] | None]:
+    """승인된 변경을 Neo4j 에 올리는 훅. `PDM_GRAPH_PUBLISH=1` 이고 `PDM_NEO4J_URI` 가 있을 때만 켠다 — 기본은 공유 Neo4j 에 아무것도 쓰지 않는다.
+
+    접속 정보는 환경변수(`PDM_NEO4J_URI` · `PDM_NEO4J_USER` · `PDM_NEO4J_PASSWORD`)로만 받고 어디에도 출력하지 않는다. 드라이버는 처음 올릴 때 만든다.
+    """
+    uri = e.get("PDM_NEO4J_URI")
+    if e.get("PDM_GRAPH_PUBLISH", "").strip() != "1" or not uri:
+        return None, None
+    holder: dict[str, Any] = {}
+
+    def driver() -> Any:
+        if "d" not in holder:
+            from neo4j import GraphDatabase
+
+            user, password = e.get("PDM_NEO4J_USER"), e.get("PDM_NEO4J_PASSWORD")
+            holder["d"] = GraphDatabase.driver(uri, auth=(user, password) if user and password else None)
+        return holder["d"]
+
+    def publish(order_code: str) -> dict[str, int]:
+        from onto_pdm.graph import publish_change_order
+
+        return publish_change_order(driver(), store, changes, order_code)
+
+    def close() -> None:
+        if "d" in holder:
+            holder.pop("d").close()
+
+    return publish, close
+
+
 def create_app(
     store: PdmStore | None = None, opms: OpmsReader | None = None, rulebook: RulebookStore | None = None,
     changes: ChangeStore | None = None, env: Mapping[str, str] | None = None,
@@ -164,6 +196,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
         app.state.opms.close()                                 # OPMS Neo4j 드라이버를 닫는다 (읽기 전용 연결)
+        close_graph = getattr(app.state, "graph_close", None)
+        if close_graph is not None:
+            close_graph()                                      # 발행용 드라이버(켠 경우만)
 
     app = FastAPI(
         title="Onto PDM API", version="0.1.0", lifespan=lifespan,
@@ -180,7 +215,9 @@ def create_app(
     # 조립 규칙 · 작업표준서: 저장소의 rules/ YAML(PDM_RULES_DIR)을 읽기만 한다. 로드할 때 tools/check_rules.py 로 검증하고 오류면 /rulebook/* 가 503
     app.state.rulebook = rulebook if rulebook is not None else RulebookStore.from_env()
     # 설계 변경 영향 분석: 외부(ERP · MES) 입구는 PDM_FEED_TOKEN 이 있어야 열린다(없으면 403 FEED_NOT_CONFIGURED)
-    app.state.change_service = ChangeService(app.state.store, app.state.changes, app.state.opms, feed_token=e.get("PDM_FEED_TOKEN") or None)
+    graph_publisher, app.state.graph_close = _graph_publisher_from_env(e, app.state.store, app.state.changes)
+    app.state.change_service = ChangeService(app.state.store, app.state.changes, app.state.opms, feed_token=e.get("PDM_FEED_TOKEN") or None,
+                                             graph_publisher=graph_publisher)
     install_error_handlers(app)
     app.include_router(build_router())
     app.include_router(build_opms_router())

@@ -120,11 +120,13 @@ def _is_full(sc: ApplicabilityScope) -> bool:
 
 class ChangeService:
     def __init__(self, pdm: PdmStore, changes: ChangeStore, opms: OpmsReader, *, clock: Callable[[], datetime] | None = None,
-                 feed_token: str | None = None) -> None:
+                 feed_token: str | None = None, graph_publisher: Callable[[str], dict[str, int]] | None = None) -> None:
         self._pdm = pdm
         self._changes = changes
         self._opms = opms
         self._clock = clock or (lambda: datetime.now(UTC))
+        # 승인된 지시 코드를 받아 그래프에 올리고 쓴 개수를 돌려준다. 없으면(기본) 그래프에 아무것도 쓰지 않는다.
+        self._graph_publisher = graph_publisher
         self.feed_token = feed_token                   # 비어 있으면 feed 라우트는 403 FEED_NOT_CONFIGURED
         self._lock = threading.RLock()
         self.audit: list[dict[str, Any]] = []          # 감사 기록(메모리 수준). PG 에서는 audit_log 트리거가 한다
@@ -467,7 +469,31 @@ class ChangeService:
             self._changes.update_order(approved)
             self._changes.update_request(req.model_copy(update={"status": "accepted"}))
         self._log(s, "change.approve", order=order.code, run=run.id, revisions=issued)
+        self._try_publish_to_graph(s, order.code)
         return self.get_detail(s, req.code)
+
+    def _try_publish_to_graph(self, s: Session | None, order_code: str) -> None:
+        """승인 뒤 그래프에 올린다. 정본(PG · 메모리)은 이미 확정이고 그래프는 파생 복제본이라, 실패해도 승인을 되돌리지 않는다."""
+        if self._graph_publisher is None:
+            return
+        try:
+            counts = self._graph_publisher(order_code)
+        except Exception as e:  # noqa: BLE001 - 어떤 실패든 승인은 유지한다. 재시도: publish_to_graph · CLI `graph publish-change`
+            self._log(s, "change.graph_publish_failed", order=order_code, error=f"{type(e).__name__}: {e}")
+            return
+        self._log(s, "change.graph_published", order=order_code, counts=dict(counts))
+
+    def publish_to_graph(self, s: Session, code: str) -> dict[str, int]:
+        """승인된 지시를 그래프에 다시 올린다(재시도). 같은 지시를 여러 번 올려도 결과는 같다(MERGE). 실패하면 예외가 그대로 나간다."""
+        self._need_role(s, _PRIVILEGED, "그래프 발행")
+        _, order = self._resolve(s, code)
+        if order.status not in ("approved", "implemented") or order.approved_run_id is None:
+            raise _bad(409, ChangeErrorCode.CHANGE_NOT_APPROVED, "승인된 변경만 그래프에 올릴 수 있어요")
+        if self._graph_publisher is None:
+            raise _bad(503, "GRAPH_NOT_CONFIGURED", "그래프 발행이 켜져 있지 않아요 (PDM_GRAPH_PUBLISH=1 과 PDM_NEO4J_URI)")
+        counts = self._graph_publisher(order.code)
+        self._log(s, "change.graph_published", order=order.code, counts=dict(counts))
+        return dict(counts)
 
     def reject(self, s: Session, code: str, body: ChangeRejectIn) -> ChangeDetail:
         if s.user.role not in TRANSITION_ROLES[("order", "in_review", "rejected")]:

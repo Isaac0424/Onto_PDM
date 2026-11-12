@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 버전 | v0.1 초안 (2026-11-12) |
-| 상태 | **C0~C4 구현됨(메모리 저장소 위)** — 1.3절, 커밋 `b28c69b`(2026-11-12). PG 저장소 연결 · Neo4j 발행기 · `OntologyImpact` 계산은 아직. 1.2절은 **구현 전(작성 시점)의 출발점**이다. 10장 "판단 필요" 중 사용자 결정 대기 항목이 정해지면 v0.2 |
+| 상태 | **C0~C4 구현됨(메모리 저장소 위)** — 1.3절, 커밋 `b28c69b`(2026-11-12). Neo4j 라벨 · 검사 · 질의(`b75b364`)와 `OntologyImpact` 계산은 됐고, **Neo4j 발행기(승인 뒤 훅 · CLI)** 는 구현됐다(8장). PG 저장소 연결은 아직. 1.2절은 **구현 전(작성 시점)의 출발점**이다. 10장 "판단 필요" 중 사용자 결정 대기 항목이 정해지면 v0.2 |
 | 한 줄 요약 | `BRK-M8`(M8 볼트·너트·와셔로 체결하는 브래킷 모듈) 하나를 기준으로, **부품 개정·교체가 일어났을 때 어느 BOM · 작업지시 · 발주 · 재고에 영향이 가는지 찾고, 볼트·너트 체결이 아직 맞는지 다시 판정하고, 항목마다 사람이 처분(어떻게 할지)을 정해 승인하는 흐름**을 PDM에 더한다 |
 | 관련 문서 | [change-impact-prd.md](change-impact-prd.md)(요구 · 범위) · [change-impact-ontology.md](change-impact-ontology.md)(객체 · 관계 · 라벨) · [pdm-design.md](pdm-design.md) · [neo4j-lpg-design.md](neo4j-lpg-design.md) · [backend-plan.md](backend-plan.md) · [fit-check-plan.md](fit-check-plan.md) |
 | 기준 | OPMS `PDM` 브랜치 `03331ba` (온톨로지 0.19.0 — `holeDepth`·`fit_check` 1개는 커밋 `58ffed2`. 처음 조사 때는 `7d1e484`였다) · 이 저장소 `Isaac0424/change-impact-bolt-nut`(`6d6013c`에서 분기) |
@@ -48,7 +48,7 @@
 | C2 서비스 · API · feed | ✅ **메모리 저장소 위** | 518개. 변이(이전 개정 항상 폐기 · 승인 조건 생략 · feed 토큰 비교 생략 · stale 생략)마다 시험이 깨짐 |
 | C3 DB | 🟡 SQL · 시험 ✅, **백엔드 연결 ⬜** | PGlite 33개(일회용 `postgres:16`에서 70개). `PgChangeStore`는 없다 |
 | C4 웹 | ✅ | `vitest` 512개 · `typecheck` · `build` · Playwright `changes.spec.ts` 4개. 기존 e2e `app.spec.ts:88` 1개 실패(이 기능과 무관해 보이나 변경 전과 비교 못 함) |
-| C5 그래프 · OPMS 정식 | 🟡 Neo4j 라벨 · 검사 · 질의 작성 중(별도 묶음), 요청서 초안 ✅(전달 전). **발행기 · `OntologyImpact` 계산 · OPMS 판정 교체 ⬜** | 실제 OPMS 0.19.0을 읽기 전용으로 읽어 SC-1 · SC-2 수치 확인 |
+| C5 그래프 · OPMS 정식 | 🟡 Neo4j 라벨 · 검사 · 질의 ✅(`b75b364`), `OntologyImpact` 계산 ✅, **발행기 ✅**(메모리 저장소 위: 승인 뒤 훅 · `publish_to_graph` · CLI `graph publish-change`, 8장), 요청서 초안 ✅(전달 전). **PG 저장소 경로의 발행(outbox) · OPMS 판정 교체 ⬜** | 실제 OPMS 0.19.0을 읽기 전용으로 읽어 SC-1 · SC-2 수치 확인 |
 
 **설계와 다르게 구현한 것**(코드가 정본):
 
@@ -96,7 +96,8 @@ flowchart LR
   ST[("ChangeStore Protocol<br/>메모리 → PG")]
   PS[("PdmStore<br/>where-used · BOM")]
   O["OpmsReader<br/>(Neo4j 직접, 읽기)"]
-  OB[("outbox")] --> PUB["graph/publisher.py"] --> N[("Neo4j PDM 라벨")]
+  SVC["ChangeService.approve"] --> PUB["graph/change_export.py → changes_publisher.py"] --> N[("Neo4j PDM 라벨")]
+  OB[("outbox (PG 연결 뒤)")] -.-> PUB
   EXT["ERP · MES"] -. push .-> F
   P --> R
   G --> P
@@ -503,11 +504,11 @@ Community 에디션은 DB 를 나눌 수 없어 쓰기 범위를 코드로 막�
 
 | 구분 | 라벨 · 관계 |
 |---|---|
-| 쓴다(PDM 소유) | `ChangeOrder` `ChangeTarget`(+ 기존 `PdmItem` `ItemRevision` 관계), 관계 `FROM_REVISION` `TO_REVISION` `REPLACES` `AFFECTS` `ORDER_OF` |
+| 쓴다(PDM 소유) | `ChangeRequest` `ChangeOrder` `ChangeTarget` `ApplicabilityScope` `ImpactFinding` `Disposition` `ReviewSignoff` `RevisionAttribute` `FastenedJoint` + 외부 읽기 사본 `WorkOrder` `PurchaseOrderLine` `StockLot`(+ 기존 `PdmItem` `ItemRevision` 관계). 관계는 8장 · `neo4j-lpg-design.md` 9.1절 |
 | 읽기만 | `Part` `Class` `Concept` `Rule` `OntologyVersion` 등 OPMS 소유 전부 |
 | 쓰지 않는다 | `:Part`에 라벨 · 속성(`OF_PART`로만 잇는다), OPMS 소유 라벨 전부, `record_origin='pdm'` |
 
-발행기는 쓰기 문장을 보내기 전에 **라벨 허용 목록**을 검사하는 가드(`publisher.py`에 `assert_pdm_labels(cypher)`)를 둔다. OPMS `registry ontology sync`는 YAML 에 없는 `Class` · `Concept` 등을 지우는데 PDM 라벨은 건드리지 않는다는 기존 전제를 그대로 이용한다.
+발행기는 쓰기 문장을 보내기 전에 **라벨 허용 목록**을 검사하는 가드를 두는 안이었으나 **구현하지 않았다**(남은 일). 지금은 쓰기 문장이 고정 문자열이라 OPMS 라벨에는 `MATCH` 만 쓰고, `neo4j/changes-checks.cypher` 의 `new_labels_disjoint_from_opms` 등 검사가 같은 트랜잭션에서 위반을 롤백한다. OPMS `registry ontology sync`는 YAML 에 없는 `Class` · `Concept` 등을 지우는데 PDM 라벨은 건드리지 않는다는 기존 전제를 그대로 이용한다.
 
 ### 5.5 OPMS 에 요청할 것 (요청서 후보 — 아직 보내지 않는다)
 
@@ -652,7 +653,7 @@ feed 는 **웹에서 부르지 않는다**(서버 전용). **데이터가 없을
 
 ## 8. Neo4j 발행
 
-승인된 지시만 발행한다(`neo4j-lpg-design.md` 3장 "승인본만"). 작업중 · 검토중 지시는 그래프에 없다. **외부 객체(작업지시 · 발주 · 재고)는 발행하지 않는다**(주인이 ERP · MES, 그래프는 승인본 사본이라는 원칙).
+승인된 지시만 발행한다(`neo4j-lpg-design.md` 3장 "승인본만"). 작업중 · 검토중 지시는 그래프에 없다. **외부 객체(작업지시 · 발주 · 재고)는 영향 발견이 `AFFECTS` 로 가리키는 읽기 사본만 올린다**(주인은 ERP · MES 이므로 `source_system` · `as_of` 를 그대로 보존하고, 그 밖의 외부 행은 올리지 않는다).
 
 **온톨로지 설계와의 이름 대응** ([change-impact-ontology.md](change-impact-ontology.md)): 온톨로지 문서는 개념 모델과 Cypher 질의 기준을, 이 문서는 구현(PG 표 + 승인본 발행)을 정한다. 같은 것을 부르는 이름은 다음과 같다. 심각도 값은 두 문서 모두 `none · review · affected · blocked`로 통일했다.
 
@@ -662,23 +663,22 @@ feed 는 **웹에서 부르지 않는다**(서버 전용). **데이터가 없을
 | `RevisionAttribute` | `revision_spec` | 판 두께 등 PDM 소유 수치 |
 | `FastenedJoint` | `fastening_joint` | 어느 판을 어떤 볼트 세트가 조이는지 |
 | `ImpactFinding` · `SUPERSEDES` | `impact_finding` · `impact_run` | 재분석 이력은 그래프에서 관계로, PG에서 실행 단위로 둔다 |
-| `WorkOrder` · `PurchaseOrderLine` · `StockLot` | `work_order` · `purchase_order_line` · `stock_lot` | 온톨로지 문서의 경로 질의(8장)는 이 객체가 그래프에 있다고 보는 **기준 질의**다. 이 문서는 **영향 탐색을 PG에서 계산**(4장)하고 외부 객체는 발행하지 않는다. 그래프에 올리는 것은 승인된 `ChangeOrder` 결과뿐이다. 외부 객체까지 그래프에 두는 안은 C4에서 다시 정한다(**판단 필요**) |
+| `WorkOrder` · `PurchaseOrderLine` · `StockLot` | `work_order` · `purchase_order_line` · `stock_lot` | 온톨로지 문서의 경로 질의(8장)는 이 객체가 그래프에 있다고 보는 **기준 질의**다. 이 문서는 **영향 탐색을 PG에서 계산**(4장)한다. 그래프에는 승인된 `ChangeOrder` 결과와, 그 발견이 `AFFECTS` 로 가리키는 외부 사본만 올린다(발행기 구현으로 정함 — 전체 외부 객체를 그래프에 두는 안은 하지 않았다) |
 
-| 구분 | 이름 | 내용 |
-|---|---|---|
-| 라벨(PDM 소유) | `ChangeOrder {change_order_id, code, status, reason, approved_at, ontology_version}` | `neo4j/schema.cypher`에 고유 제약 `change_order_id` · `change_order_code` |
-| 라벨(PDM 소유) | `ChangeTarget {change_target_id, kind}` | 고유 제약 `change_target_id` |
-| 관계 | `(:ChangeOrder)-[:HAS_TARGET]->(:ChangeTarget)` | |
-| | `(:ChangeTarget)-[:FROM_REVISION]->(:ItemRevision)` · `[:TO_REVISION]->(:ItemRevision)` | `kind=revision` |
-| | `(:ChangeTarget)-[:OF_ITEM]->(:PdmItem)` · `[:REPLACED_BY]->(:PdmItem)` | `replacement` |
-| | `(:ChangeOrder)-[:AFFECTS {severity, kind}]->(:PdmItem)` | 영향 품목(승인 때 본 분석 기준) |
-| | 적용 범위는 노드로 만들지 않고 `ChangeTarget`의 **속성**(`scopes` JSON 문자열, 또는 `AFFECTS`/`TO_REVISION` 관계의 `site · effective_from · effective_to · serial_from · serial_to · lot_nos`)으로 단다 — 시작은 단순하게 | 범위 질의가 필요해지면 `ApplicabilityScope` 노드로 승격 |
+라벨 · 관계 · 키 · 검사 · 질의는 `neo4j/changes-schema.cypher` · `changes-checks.cypher` · `changes-queries.cypher` 로 구현됐다(목록은 [neo4j-lpg-design.md](neo4j-lpg-design.md) 9장). 앞서 이 장에 적었던 초안 이름(`change_order_id` · `FROM_REVISION` · `TO_REVISION` · `OF_ITEM` · 범위를 속성으로 다는 안)은 **쓰지 않는다** — 실제 이름은 `code` · `target_key` 등 고유 키와 `HAS_TARGET` · `CHANGES` · `RESULTED_IN` · `SCOPED_BY` 이고, 적용 범위는 `ApplicabilityScope` 노드다.
 
-신규 검사(`neo4j/checks.cypher`에 같은 `// @이름` 표지로): `change_order_code_unique`(제약이 보장하지만 이름으로 두는 기존 방식) · `change_order_approved_only` · `change_target_kind_valid` · `change_target_revision_same_item`(`FROM`과 `TO`의 품목이 같다) · `change_target_to_released`(`TO_REVISION`이 승인본) · `change_target_replacement_distinct`(교체 전후 품목이 다르다) · `change_affects_exists`(`AFFECTS`가 가리키는 품목이 그래프에 있다) · `change_no_ontology_target`(`ChangeTarget`이 OPMS 소유 라벨 `Class`·`OntologyVersion`을 가리키지 않는다 — F-CHG-10) · `change_scope_serial_range`(`serial_to ≥ serial_from`). 검사는 PDM 소유 라벨과 `OF_PART` 연결만 본다(기존 원칙, `neo4j-lpg-design.md` 5장).
+**발행기** (구현됨, 상세는 [neo4j-lpg-design.md](neo4j-lpg-design.md) 9.4절):
 
-신규 질의(`neo4j/queries.cypher`): `@change_impact ($order_code)`(지시가 영향을 준 품목 · 심각도), `@changes_of_item ($part_no)`(이 품목이 대상이거나 영향받은 지시 목록), `@where_used_revision ($part_no, $rev)`(리비전 지정 역전개 — 지금 `@where_used`는 현재 승인본만 따라간다).
+| 부분 | 파일 · 함수 |
+|---|---|
+| 내보내기(저장소를 읽기만 한다) | `graph/change_export.py` `export_change_publication(pdm, changes, order_code, *, ontology_version=None) -> ChangePublication` — 모양은 `graph/change_contract.py`. 승인 전이면 `ValueError` |
+| 올리기(한 트랜잭션 + 검사, 위반이면 롤백) | `graph/changes_publisher.py` `publish_change_data(driver, data) -> dict[str, int]` |
+| 합친 입구 | `graph/change_publish.py` `publish_change_order(driver, pdm, changes, order_code)` |
+| 서비스 훅 | `ChangeService(..., graph_publisher=Callable[[str], dict[str, int]] \| None)` — `approve()` 성공 **뒤**에 부른다. 실패해도 승인은 유지하고 감사 기록에 `change.graph_publish_failed`(성공이면 `change.graph_published` + 개수). 새 응답 필드는 없다. 재시도: `publish_to_graph(session, code)`(승인자 · 관리자, 승인 전 409 `CHANGE_NOT_APPROVED`, 훅 없음 503 `GRAPH_NOT_CONFIGURED`) |
+| 앱 연결 | `create_app` 은 `PDM_GRAPH_PUBLISH=1` 이고 `PDM_NEO4J_URI` 가 있을 때만 훅을 연결한다(기본은 연결 안 함 — 공유 Neo4j 에 마음대로 쓰지 않는다). 접속 정보는 환경변수로만 받는다. 드라이버는 처음 올릴 때 만들고 앱이 끝날 때 닫는다 |
+| CLI | `onto-pdm graph publish-change CO-… --fixture brk-m8 [--variant sc2]` (PG 저장소가 없어 `--fixture` 일 때만 지시를 읽는다. 픽스처 지시는 서비스의 정식 경로로 승인한 뒤 올린다) |
 
-발행기(`backend/src/onto_pdm/graph/publisher.py`): `_publish`(:143)에 변경 지시 쓰기 단계를 더하고 `publish_change(driver, store, code)`(`publish_product`:186과 나란히)를 둔다. `outbox`의 `change_order`/`approved` 이벤트를 읽어 발행 시점의 승인본으로 다시 쓰고 **같은 트랜잭션에서 검사를 돌려 위반이 있으면 롤백**한다(기존 방식). 멱등: MERGE. 현재 리비전이 바뀌면 `CURRENT_REVISION` 관계를 바꾸는 기존 절차를 그대로 쓴다(새 개정이 승인되면 이 발행도 같이 일어난다). **PDM 소유 라벨 추가는 `neo4j-lpg-design.md` 1장 표와 [온톨로지 설계](change-impact-ontology.md)에도 반영한다.**
+원칙: 승인된 지시만 올린다 · MERGE 멱등 · **OPMS 라벨에는 쓰지 않는다**(`:Part` 는 MATCH 만) · 자기 지시에서 빠진 자식만 지운다 · 외부 사본은 `AFFECTS` 대상만, `source_system` · `fixture` 표시 그대로. 발행은 파생 복제본이라 **실패가 승인을 되돌리지 않는다** — 정본은 승인 시점에 이미 확정이다. 승인과 같은 트랜잭션의 `outbox`(`change_order` 이벤트) 경로는 PG 저장소(`PgChangeStore`)가 연결된 뒤의 일이다(**남은 일**).
 
 ## 9. 시험 전략
 
@@ -721,7 +721,7 @@ feed 는 **웹에서 부르지 않는다**(서버 전용). **데이터가 없을
 | **C2** API · 저장소(메모리) ✅ | `store.py`(메모리) · `service.py` · `changes_routes.py` · `feeds_routes.py` · `opms.mates_rules()` · 라우트 시험 | 6장 전체가 메모리 위에서 동작, 9.2 수락 시험(백엔드) 통과 | ~9 | C1 | — |
 | **C3** DB 🟡 SQL · 시험 ✅, `store_pg.py` · 백엔드 연결 ⬜ | `db/changes.sql` · `changes-roles.sql` · `effective_revision_at` · 승인 함수 · `store_pg.py` 초안 + PGlite 시험 | 승인 원자성 · 불변 · outbox · 가드 시험 통과 | ~7 | C0 | **B**(C1과 병렬) |
 | **C4** 웹 ✅ | 7장 전부(`PdmApi` 3곳 + 화면 + 영향 그래프 + 시험 + e2e) | 빈 상태 · stale · SC 시나리오 e2e 통과, `pnpm typecheck · test · build` | ~22 | C0(계약) → 실제 연결은 C2 | **C**(C1 · C3과 병렬, `testApi` 대상으로 먼저) |
-| **C5** 그래프 · OPMS 정식 🟡 라벨 · 검사 · 질의 작성 중, 요청서 초안 ✅, 발행기 · `OntologyImpact` · OPMS 교체 ⬜ | 8장(라벨 · 검사 · 질의 · 발행기) · `OntologyImpact` · OPMS 요청서 6건 초안 | `verify.py` 확장 시험 통과, 요청서 전달 가능 | ~8 | C2, C3 | **D**(C4와 병렬) |
+| **C5** 그래프 · OPMS 정식 🟡 라벨 · 검사 · 질의 ✅, `OntologyImpact` ✅, 발행기 ✅(메모리 저장소 위), 요청서 초안 ✅, outbox 경로 · OPMS 교체 ⬜ | 8장(라벨 · 검사 · 질의 · 발행기) · `OntologyImpact` · OPMS 요청서 6건 초안 | `verify.py` 확장 시험 통과, 요청서 전달 가능 | ~8 | C2, C3 | **D**(C4와 병렬) |
 
 상태(2026-11-12): 시험 수 — 백엔드 518 · 웹 512 · DB(PGlite) 33. C2에서 만든 `adapters.py`(엔진 Protocol 구현)와 C1의 `opms/mates.py`는 표에 없던 파일이다. 단계별 상세는 1.3절.
 

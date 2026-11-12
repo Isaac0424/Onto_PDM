@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 버전 | v0.1 초안 (2026-11-12) |
-| 상태 | **C0~C4 구현됨(메모리 저장소 위)** — 아래 "구현 현황"(2026-11-12, 커밋 `b28c69b`). PG 저장소 연결 · Neo4j 발행기 · `OntologyImpact` 계산은 아직. 11장에서 **사용자 결정 대기**로 표시한 항목이 정해지면 v0.2 |
+| 상태 | **C0~C4 구현됨(메모리 저장소 위)** — 아래 "구현 현황"(2026-11-12, 커밋 `b28c69b`). Neo4j 라벨 · 검사(`b75b364`) · `OntologyImpact` 계산 · **Neo4j 발행기**(승인 뒤 훅 · CLI)는 구현됐고, PG 저장소 연결은 아직. 11장에서 **사용자 결정 대기**로 표시한 항목이 정해지면 v0.2 |
 | 한 줄 요약 | 규격 · 재질 · 공차 · 도면 · 구성 부품이 바뀔 때, **바뀐 기준을 어디에 적용할지** 결정하는 과정을 OPMS 품번 위에서 돕는다. 첫 목표는 **볼트 · 너트 · 와셔로 체결하는 제품 1종(`BRK-M8`)** |
 | 관련 문서 | [PRD.md](PRD.md) F-REV-2(상위) · [change-impact-ontology.md](change-impact-ontology.md)(온톨로지 설계) · [change-impact-design.md](change-impact-design.md)(개발 설계) · [neo4j-lpg-design.md](neo4j-lpg-design.md) · [fit-check-plan.md](fit-check-plan.md) · [fastener-classification.md](fastener-classification.md) · [worker-view-proposal.md](worker-view-proposal.md) |
 | OPMS 기준 | OPMS 저장소 `PDM` 브랜치 `03331ba`(온톨로지 0.19.0 — `holeDepth` · `fit_check`는 커밋 `58ffed2`. 처음 조사 때는 `7d1e484`(0.18.0)였다). 이 문서의 OPMS 사실은 모두 그 브랜치를 읽은 결과다 |
@@ -18,10 +18,11 @@
 | DB(증분 `db/changes.sql` · 승인 함수 · 승인본 불변 · `effective_revision_at` · `change_feed` 역할) | 🟡 SQL과 시험만. **백엔드가 PG 저장소로 이 SQL을 쓰지는 않는다**(`PgChangeStore` 없음) | PGlite 33개 통과(일회용 `postgres:16`에서 70개) |
 | 웹 `/changes` 목록 · 상세 · 영향 3D 그래프 | ✅ | `vitest` 512개 통과 · `typecheck` · `build` 통과 · Playwright `changes.spec.ts` 4개 통과. 기존 e2e `app.spec.ts:88`(스튜디오 안내 카드) 1개는 실패 — 이 기능과 무관한 코드로 보이나 변경 전 상태와 비교하지는 못했다 |
 | 실제 OPMS 0.19.0(읽기 전용) | ✅ SC-1 · SC-2 수치 확인 | SC-1: `bolt_nut` 피치 1.25 ≠ 1.0 → `blocked`, 그립 28.5 ≤ 30 → 통과. SC-2: 그립 32.5 > 30, 2.5 mm 부족 → `blocked` |
-| Neo4j 라벨 · 검사 · 질의 | 🟡 작성 중(별도 묶음). **발행기는 없다** | — |
+| Neo4j 라벨 · 검사 · 질의 | ✅ `neo4j/changes-*.cypher`(커밋 `b75b364`) | `verify_changes.py` 85개 · `verify.py` 49개 통과 |
+| Neo4j 발행기(승인된 지시 → 그래프) | ✅ 메모리 저장소 위. 승인이 성공한 뒤 서비스 훅이 올리고(**실패해도 승인 유지**), 재시도는 `publish_to_graph` · CLI `onto-pdm graph publish-change CO-… --fixture brk-m8`. 훅은 `PDM_GRAPH_PUBLISH=1` + `PDM_NEO4J_URI` 일 때만 켜진다(기본 꺼짐). 외부 사본은 영향이 가리키는 것만 `source_system` · `as_of` 그대로 올린다. OPMS 라벨에는 쓰지 않는다 | 훅 · CLI 시험은 가짜 발행기로, 그래프 쓰기는 일회용 Neo4j 컨테이너 시험(`backend/tests/neo4j`)으로 확인. 실제 공유 Neo4j 에는 올려 본 적 없다 |
 | OPMS 요청서 6건 | 🟡 초안 완료, **전달 전**(`docs/opms-request-change-impact.md`) | — |
 
-**아직 없는 것**: ① PG 저장소 연결 — 승인으로 새 개정을 발행하는 것은 `InMemoryPdmStore`에서만 되고 다른 저장소는 503 `PDM_STORE_READ_ONLY`를 낸다 ② Neo4j 발행기 ③ `OntologyImpact` **계산**(`GET /changes/ontology-impact`는 저장된 보고만 돌려준다) ④ **판 두께(`RevisionSpec`) · 체결 구성(`FasteningJoint`)을 넣는 API와 화면** — 지금은 시험 픽스처와 DB 표로만 들어간다 ⑤ 실제 ERP · MES 연결과 feed 형식(임시 형식, 토큰 `PDM_FEED_TOKEN`) ⑥ 구매 · 생산 검토 자격 표(`app_user_function`)의 서비스 연동 — 지금은 역할로 갈음한다 ⑦ OPMS가 판정 API를 열었을 때의 교체.
+**아직 없는 것**: ① PG 저장소 연결 — 승인으로 새 개정을 발행하는 것은 `InMemoryPdmStore`에서만 되고 다른 저장소는 503 `PDM_STORE_READ_ONLY`를 낸다 ② PG 저장소 경로의 그래프 발행 — 승인과 같은 트랜잭션의 `outbox`(`change_order`) 이벤트로 보내는 것은 `PgChangeStore` 가 있어야 한다(지금 발행기는 메모리 저장소 위의 훅 · CLI) ③ `OntologyImpact` 를 서비스 밖에서 부르는 **트리거 · 라우트**(`GET /changes/ontology-impact` 는 저장된 보고만 돌려준다) ④ **판 두께(`RevisionSpec`) · 체결 구성(`FasteningJoint`)을 넣는 API와 화면** — 지금은 시험 픽스처와 DB 표로만 들어간다 ⑤ 실제 ERP · MES 연결과 feed 형식(임시 형식, 토큰 `PDM_FEED_TOKEN`) ⑥ 구매 · 생산 검토 자격 표(`app_user_function`)의 서비스 연동 — 지금은 역할로 갈음한다 ⑦ OPMS가 판정 API를 열었을 때의 교체.
 
 **가정으로 진행한 결정**(11장 표시): 그립 길이 공식은 시연용 가정 · 판(가공품)은 OPMS `:Part` 없이 PDM 품목으로 둔다 · 발주 · 작업지시 · 재고는 시험 픽스처로만(`PDM_FIXTURE=brk-m8`일 때만 로드, 앱 목 데이터 없음). **사용자 결정 대기**: `blocked` 예외 승인 · 임시 짝 판정 유지 · OPMS 요청서 전달.
 
@@ -137,7 +138,7 @@
 | F-CHG-5 | **영향 ≠ 변경**: 영향 발견마다 처분을 **따로** 정한다(허용 · 재작업 · 격리 · 취소 · 유지 · 변경 · 반품 …). 처분과 사유는 승인 판단이며, 영향이 있어도 시스템이 **자동으로 바꾸지 않는다** | P0 | ✅ 대상 종류별 허용 처분 검증(`DISPOSITION_INVALID`)·저장·승인 조건. 제안은 칩으로만 보이고 미리 채우지 않는다 |
 | F-CHG-6 | **적용 범위**: 유효일 · 사업장 · 생산 로트 범위 · 제품 일련번호 범위. 범위가 겹치는지 판정하고, 영향 대상이 범위 안인지 표시한다 | P0 | 🟡 범위 판정(`inside · outside · partial · unknown`) · 겹침(`SCOPE_OVERLAP`) ✅. **로트는 목록으로**만, 로트 번호 체계 미정이면 `unknown`. 날짜 · 일련번호 · 사업장 중 하나라도 밖이면 범위 밖 |
 | F-CHG-7 | **설계 · 구매 · 생산 검토와 승인**: 역할별 의견. 영향 심각도는 `none · review · affected · blocked`이고, **`blocked`(제안대로면 체결이 성립하지 않음)가 남으면 승인할 수 없고**, `affected`는 처분이 있어야 승인할 수 있다. 승인되면 **새 개정**을 같은 트랜잭션에서 만든다 | P0 | 🟡 승인 · 새 개정 발행 ✅ **메모리 저장소에서만**. PG 쪽 `approve_change_order`(원자성 · 불변 시험 통과)는 백엔드에 연결 안 됨. 필요한 검토는 design 항상 · purchasing/production은 해당 영향이 `affected`일 때 — 자격은 역할로 갈음 |
-| F-CHG-8 | **후속 업무 반영**: 승인된 처분 목록을 내보내고 그래프에 발행한다. **ERP · MES에 쓰지 않는다** | P1 | 🟡 내보내기 `GET /changes/{id}/export` ✅(승인된 건만). 그래프 발행은 ⬜(발행기 없음) |
+| F-CHG-8 | **후속 업무 반영**: 승인된 처분 목록을 내보내고 그래프에 발행한다. **ERP · MES에 쓰지 않는다** | P1 | 🟡 내보내기 `GET /changes/{id}/export` ✅(승인된 건만). 그래프 발행 ✅(메모리 저장소 위 훅 · CLI, 위 "Neo4j 발행기" 줄). outbox 경로는 ⬜ |
 | F-CHG-9 | **영향 3D 그래프**: 변경 대상 · 영향 노드 · 처분을 연결 그래프(3D)와 목록으로 보인다. 기존 `Graph3D` 재사용 | P1 | ✅ 3D + 목록 대안, 심각도는 색 · 아이콘 · 글자. 백엔드 `GET /changes/{id}/impact/graph` |
 | F-CHG-10 | **온톨로지 버전 ≠ 부품 개정 가드**: 온톨로지 버전이 바뀌면 영향받는 부품을 **읽기 보고(`OntologyImpact`)** 로만 알리고, 부품 개정을 만들지 않는다 | P0 | 🟡 가드 ✅(규격이 바뀌는 `revise`는 422 `REVISION_CHANGES_IDENTITY`, `ontology` 종류 대상 불가, DB CHECK). `OntologyImpact` **계산**은 ⬜ |
 | F-CHG-11 | **감사 · 판단 시점 스냅샷**: 영향 발견마다 어느 온톨로지 버전 · 규칙 · 외부 데이터 시각(`as_of`) · 임시 판정 여부를 남긴다. 나중에 같은 변경을 다시 열어도 "그때 무엇을 보고 결정했는지" 재현된다 | P0 | 🟡 `impact_run`/`impact_finding`에 온톨로지 버전 · 규칙 · `as_of` · 임시 여부 · 입력 해시 · stale 사유 ✅. 감사 기록은 메모리 수준 — PG `audit_log` 트리거는 SQL만 |
@@ -190,7 +191,7 @@ OPMS가 판정 규칙의 주인이라는 원칙([fit-check-plan.md](fit-check-pl
 | C2 | 서비스 · API 라우트 · feed (메모리 저장소) · 새 개정 승인 | 수락 시험(SC-1~SC-3) 통과, `pytest` 518개 | ✅ 메모리 저장소 |
 | C3 | DB: 증분 SQL · 승인 함수 · 승인본 불변 · `effective_revision_at` | PGlite 시험 통과(33개) | 🟡 SQL · 시험 ✅, 백엔드 PG 저장소(`PgChangeStore`) 연결 ⬜ |
 | C4 | 웹 `/changes` 목록 · 상세, 영향 3D 그래프 | 화면 · e2e · `typecheck` · `build` 통과(`vitest` 512개) | ✅ |
-| C5 | Neo4j 라벨 · 검사 · 질의 · 발행기, `OntologyImpact` 계산, OPMS 정식 판정으로 교체 | `verify` 시험 통과, 요청서 전달, 임시 표시 제거 | 🟡 Neo4j 라벨 · 검사 · 질의 작성 중, 요청서 초안 ✅(전달 전). 발행기 · `OntologyImpact` · OPMS 교체 ⬜ |
+| C5 | Neo4j 라벨 · 검사 · 질의 · 발행기, `OntologyImpact` 계산, OPMS 정식 판정으로 교체 | `verify` 시험 통과, 요청서 전달, 임시 표시 제거 | 🟡 Neo4j 라벨 · 검사 · 질의 ✅, 발행기 ✅(메모리 저장소 위), `OntologyImpact` 계산 ✅(서비스 메서드), 요청서 초안 ✅(전달 전). outbox 경로 · OPMS 교체 ⬜ |
 
 단계 번호는 [개발 설계 10.1](change-impact-design.md)과 같다. 실제 OPMS(0.19.0)를 읽기 전용으로 읽어 SC-1 · SC-2 수치를 확인했다.
 

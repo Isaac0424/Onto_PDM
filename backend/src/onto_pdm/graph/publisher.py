@@ -3,16 +3,19 @@
 - **MERGE 멱등**: 같은 승인본을 다시 발행해도 노드 · 관계 수가 같다. 현재 리비전이 바뀌면 옛 CURRENT_REVISION 을 지우고 새로 건다.
 - **한 트랜잭션**: 쓰기와 neo4j/checks.cypher 의 검사(SHACL 의 '커밋 거부' 자리)가 같은 트랜잭션이다. 위반이 한 줄이라도 나오면 롤백한다.
 - **:Part 는 만들지 않는다**: 품번 마스터는 OPMS 가 소유한다. 없으면 `part_missing` 으로 멈춘다 (아무것도 쓰기 전에 확인한다).
+  예외: OPMS 에 등록 경로가 없는 가공품(part) · 조립품(assembly) 이 OPMS 품번 꼴(`P-` + 숫자 11자리)이 아닌 품목 번호를 가지면
+  `opms_registered = false` + `item_no` 로 :Part 없이 올린다 (BRK-M8 의 판 · 모듈 · 체결 세트. docs/change-impact-design.md 10.3-1).
 - 승인본(released · obsolete)만 나간다. 작업중 · 검토중 리비전은 저장소가 내보내지 않는다.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from neo4j import Driver, ManagedTransaction
 
-from onto_pdm.graph.cypher import check_statements, schema_statements
+from onto_pdm.graph.cypher import changes_schema_statements, check_statements, schema_statements
 from onto_pdm.matching import norm_key
 from onto_pdm.store.base import PdmStore
 
@@ -27,8 +30,8 @@ class GraphPublishError(Exception):
 
 
 def apply_schema(driver: Driver) -> int:
-    """neo4j/schema.cypher 를 문장마다 자동 커밋으로 적용한다 (IF NOT EXISTS 라 여러 번 해도 된다). 적용한 문장 수를 돌려준다."""
-    statements = schema_statements()
+    """neo4j/schema.cypher 와 changes-schema.cypher 를 문장마다 자동 커밋으로 적용한다 (IF NOT EXISTS 라 여러 번 해도 된다). 적용한 문장 수를 돌려준다."""
+    statements = schema_statements() + changes_schema_statements()
     with driver.session() as session:
         for stmt in statements:
             session.run(stmt).consume()
@@ -51,6 +54,15 @@ MERGE (i:PdmItem {pdm_item_id: row.id})
   SET i.item_type = row.item_type, i.name = row.name, i.name_ko = row.name_ko, i.uom = row.unit,
       i.mass_kg = row.mass_kg, i.mass_source = row.mass_source
 MERGE (i)-[:OF_PART]->(p)
+RETURN count(i) AS n
+"""
+
+# OPMS :Part 가 없는 품목(판 · 모듈 · 체결 세트): 품목 번호(item_no)로 구분하고 OF_PART 를 잇지 않는다
+UPSERT_UNREGISTERED_ITEMS = """
+UNWIND $items AS row
+MERGE (i:PdmItem {pdm_item_id: row.id})
+  SET i.item_no = row.item_no, i.item_type = row.item_type, i.name = row.name, i.name_ko = row.name_ko, i.uom = row.unit,
+      i.mass_kg = row.mass_kg, i.mass_source = row.mass_source, i.opms_registered = false
 RETURN count(i) AS n
 """
 
@@ -140,14 +152,27 @@ def _n(tx: ManagedTransaction, query: str, **params: Any) -> int:
     return int(record["n"]) if record else 0
 
 
-def _publish(tx: ManagedTransaction, data: dict[str, Any]) -> dict[str, int]:
+_OPMS_PART_NO = re.compile(r"P-\d{11}")
+_UNREGISTERED_TYPES = frozenset({"part", "assembly"})
+
+
+def _is_unregistered(item: dict[str, Any]) -> bool:
+    """OPMS 등록 경로가 없는 품목인가: 가공품 · 조립품이고 품목 번호가 OPMS 품번 꼴이 아니다."""
+    return item["item_type"] in _UNREGISTERED_TYPES and not _OPMS_PART_NO.fullmatch(item["item_no"])
+
+
+def write_base(tx: ManagedTransaction, data: dict[str, Any]) -> dict[str, int]:
+    """승인 BOM(품목 · 개정 · BOM 줄 · 별칭 · 재료 프로필 · 제품)을 쓴다. 검사는 하지 않는다(호출한 쪽이 같은 트랜잭션에서 돌린다)."""
     items, revisions, lines = data["items"], data["revisions"], data["lines"]
 
-    missing = [r["no"] for r in tx.run(MISSING_PARTS, item_nos=[i["item_no"] for i in items])]
+    absent = {r["no"] for r in tx.run(MISSING_PARTS, item_nos=[i["item_no"] for i in items])}
+    unregistered = [i for i in items if i["item_no"] in absent and _is_unregistered(i)]
+    missing = [i["item_no"] for i in items if i["item_no"] in absent and not _is_unregistered(i)]
     if missing:  # 아무것도 쓰기 전에 멈춘다: :Part 는 OPMS 등록 경로가 만든다
         raise GraphPublishError("part_missing", f":Part 가 없는 품번이 있습니다 (OPMS 에 먼저 등록돼야 합니다): {', '.join(missing)}", missing)
+    registered = [i for i in items if i["item_no"] not in absent]
 
-    counts = {"items": _n(tx, UPSERT_ITEMS, items=items)}
+    counts = {"items": _n(tx, UPSERT_ITEMS, items=registered) + _n(tx, UPSERT_UNREGISTERED_ITEMS, items=unregistered)}
     counts["revisions"] = _n(tx, UPSERT_REVISIONS, revisions=revisions)
     counts["current"] = _n(tx, MOVE_CURRENT, current=data["current"])
     tx.run(DROP_STALE_CURRENT, item_ids=[i["id"] for i in items], current_item_ids=[c["item_id"] for c in data["current"]]).consume()
@@ -165,15 +190,23 @@ def _publish(tx: ManagedTransaction, data: dict[str, Any]) -> dict[str, int]:
     counts["material_profiles"] = _n(tx, UPSERT_MATERIAL_PROFILES, materials=data["materials"])
     p = data["product"]
     counts["products"] = _n(tx, UPSERT_PRODUCT, root_item_id=p["root_item_id"], code=p["code"], product_id=p["id"], name=p["name"])
+    return counts
 
-    # 같은 트랜잭션에서 검사한다: 위반이 하나라도 있으면 예외 → 롤백
+
+def run_checks(tx: ManagedTransaction, checks: dict[str, str]) -> None:
+    """같은 트랜잭션에서 검사한다: 위반이 하나라도 있으면 예외 → 롤백."""
     violations: list[dict[str, str]] = []
-    for name, query in check_statements().items():
+    for query in checks.values():
         for row in tx.run(query):
             violations.append({"rule": row["rule"], "subject": row["subject"], "message": row["message"]})
     if violations:
         head = "; ".join(f'{v["rule"]}({v["subject"]})' for v in violations[:5])
         raise GraphPublishError("check_failed", f"데이터 검사 위반 {len(violations)}건: {head}", violations)
+
+
+def _publish(tx: ManagedTransaction, data: dict[str, Any]) -> dict[str, int]:
+    counts = write_base(tx, data)
+    run_checks(tx, check_statements())
     return counts
 
 

@@ -1,0 +1,135 @@
+# =====================================================================
+# CAD · 설명서 연결 검사 규칙 — shapes-data.ttl 과 같이 GraphDB 운영 저장소(SHACL)에 올린다.
+#   SHACL 핵심 기능만 쓴다. (sh:or · sh:disjoint · sh:in · sh:pattern)
+#   "같은 규격의 품목이 둘" 같은 SPARQL 검사는 여기 두지 않고 점검 질의로 돌린다 (설계 문서 7장).
+# =====================================================================
+@prefix opdm:   <https://ontology.example.com/onto-pdm/core#> .
+@prefix opdmsh: <https://ontology.example.com/onto-pdm/shapes#> .
+@prefix sh:     <http://www.w3.org/ns/shacl#> .
+@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
+
+# 규격 속성 값: 어느 개체에 달려 있든(품목 · CAD 노드 · 언급) 같은 형식을 지킨다
+opdmsh:ThreadSizeShape a sh:NodeShape ;
+    sh:targetSubjectsOf opdm:threadSize ;
+    sh:property [
+        sh:path opdm:threadSize ;
+        sh:datatype xsd:string ; sh:maxCount 1 ;
+        sh:pattern "^M[0-9]+(\\.[0-9]+)?$" ;
+        sh:message "나사 규격은 M3, M4.5 같은 형식 하나"@ko
+    ] .
+
+opdmsh:LengthShape a sh:NodeShape ;
+    sh:targetSubjectsOf opdm:length ;
+    sh:property [
+        sh:path opdm:length ;
+        sh:datatype xsd:decimal ; sh:maxCount 1 ; sh:minExclusive 0 ;
+        sh:message "길이는 mm 단위 양수 하나"@ko
+    ] .
+
+opdmsh:CadNodeShape a sh:NodeShape ;
+    sh:targetClass opdm:CadNode ;
+    sh:property [
+        sh:path opdm:documentFileId ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "CAD 노드는 파일 번호가 필요하다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:assetRevision ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "CAD 노드는 파일 리비전이 필요하다 (같은 이름도 리비전이 다르면 다른 노드)"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:cadProductName ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "CAD 노드는 STEP 제품명이 필요하다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:specSource ;
+        sh:maxCount 1 ;
+        sh:in ( "name" "manual_text" "geometry_estimate" "manual_entry" ) ;
+        sh:message "규격 출처는 name · manual_text · geometry_estimate · manual_entry 중 하나"@ko
+    ] .
+
+opdmsh:DocumentChunkShape a sh:NodeShape ;
+    sh:targetClass opdm:DocumentChunk ;
+    sh:property [
+        sh:path opdm:chunkId ;
+        sh:datatype xsd:integer ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "구절은 Postgres 구절 번호(chunkId)가 필요하다. 본문은 그래프에 없다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:documentFileId ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "구절은 문서 파일 번호가 필요하다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:pageNumber ;
+        sh:datatype xsd:integer ; sh:maxCount 1 ; sh:minInclusive 1
+    ] .
+
+opdmsh:SpecMentionShape a sh:NodeShape ;
+    sh:targetClass opdm:SpecMention ;
+    sh:property [
+        sh:path opdm:inPassage ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class opdm:DocumentChunk ;
+        sh:message "규격 언급은 근거 구절 하나가 필요하다"@ko
+    ] .
+
+# 품목-구절 연결: 근거 · 대상 · 목적이 하나씩, 결합 대상은 조립 · 분해일 때만
+opdmsh:PassageLinkShape a sh:NodeShape ;
+    sh:targetClass opdm:PassageLink ;
+    sh:property [
+        sh:path opdm:onPassage ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class opdm:DocumentChunk ;
+        sh:message "연결은 근거 구절 하나가 필요하다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:aboutItem ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class opdm:Item ;
+        sh:message "연결은 대상 품목 하나가 필요하다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:purpose ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( "definition" "assembly" "disassembly" "reference" ) ;
+        sh:message "목적은 definition · assembly · disassembly · reference 중 하나"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:mateItem ;
+        sh:maxCount 1 ;
+        sh:class opdm:Item ;
+        sh:disjoint opdm:aboutItem ;
+        sh:message "결합 대상은 대상 품목과 다른 품목 하나"@ko
+    ] ;
+    sh:or (
+        [ sh:property [ sh:path opdm:mateItem ; sh:maxCount 0 ] ]
+        [ sh:property [ sh:path opdm:purpose ; sh:in ( "assembly" "disassembly" ) ] ]
+    ) .
+
+# 결합 규칙: 양쪽 분류와 필수 일치 속성이 하나씩, 비교 속성은 없어도 된다 (와셔 규칙은 호칭만 본다)
+opdmsh:MatingRuleShape a sh:NodeShape ;
+    sh:targetClass opdm:MatingRule ;
+    sh:property [
+        sh:path opdm:fromClass ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "결합 규칙은 한쪽 분류가 하나 필요하다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:toClass ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "결합 규칙은 다른쪽 분류가 하나 필요하다"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:mateBlockingProperty ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "결합 규칙은 필수 일치 속성이 하나 필요하다 (이게 없으면 모든 쌍이 후보가 된다)"@ko
+    ] ;
+    sh:property [
+        sh:path opdm:mateKeyProperty ;
+        sh:nodeKind sh:IRI ;
+        sh:disjoint opdm:mateBlockingProperty ;
+        sh:message "비교 속성은 필수 일치 속성과 겹치지 않는다 (필수 일치 속성은 항상 비교된다)"@ko
+    ] .

@@ -1,0 +1,48 @@
+# =====================================================================
+# 부품 사이의 "맞는 짝" 규칙 (TBox 확장) — 볼트 ↔ 너트 ↔ 와셔 같은 결합 가능 관계
+#   core.ttl, media.ttl, manual.ttl 과 함께 올린다.
+#   설계: docs/cad-manual-ontology-design.md 12장
+#
+#   두 가지 결합 관계를 구분한다.
+#     opdm:matesWith  설명서가 "함께 조립한다"고 적은 쌍 (근거 구절이 있다. manual.ttl)
+#     opdm:fitsWith   규격이 서로 맞는 쌍 (규칙으로 계산한다. 이 파일)
+#   설명서 근거가 있는 쌍이 규칙과 어긋나면 데이터 오류 후보다 (설계 문서 12장 점검 질의).
+#
+#   규칙이 분류와 속성을 값으로 가리키므로 네 속성은 주석 속성이다 (matchKeyProperty 와 같다. 클래스 · 속성을 개체로 쓰는 편법을 피한다).
+#   규칙은 코드가 아니라 데이터다. 분류 코드는 분류체계표가 정해져야 확정되므로
+#   규칙 개체는 이 파일이 아니라 분류와 함께 두는 예시 데이터에 있다 (examples/sample-mating-abox.ttl).
+# =====================================================================
+@prefix opdm: <https://ontology.example.com/onto-pdm/core#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dct:  <http://purl.org/dc/terms/> .
+
+<https://ontology.example.com/onto-pdm/mating>
+    a owl:Ontology ;
+    owl:versionIRI <https://ontology.example.com/onto-pdm/mating/0.1.0> ;
+    rdfs:label "Onto PDM 부품 결합 규칙 온톨로지"@ko ;
+    dct:description "분류 쌍마다 '맞는 짝'의 기준 속성을 선언한다. 평가는 질의 하나가 모든 규칙에 대해 한다."@ko .
+
+opdm:MatingRule a owl:Class ;
+    skos:prefLabel "결합 규칙"@ko , "Mating rule"@en ;
+    skos:definition "fromClass 의 품목과 toClass 의 품목이 맞는 짝이 되는 조건. 필수 일치 속성이 같고 모든 비교 속성이 같으면 맞는다. 하위 분류의 품목에도 적용된다."@ko .
+
+opdm:fromClass a owl:AnnotationProperty ;
+    skos:prefLabel "한쪽 분류"@ko ;
+    skos:definition "짝의 한쪽 분류 (예: 볼트). fitsWith 는 대칭이라 어느 쪽을 from 으로 적어도 결과는 같다."@ko .
+
+opdm:toClass a owl:AnnotationProperty ;
+    skos:prefLabel "다른쪽 분류"@ko .
+
+opdm:mateBlockingProperty a owl:AnnotationProperty ;
+    skos:prefLabel "짝의 필수 일치 속성"@ko ;
+    skos:definition "두 품목이 이 속성값이 같아야 짝 후보가 된다 (예: 나사 호칭). 다르면 '어긋남'이 아니라 서로 무관하다. 속성 개체(opdm:threadSize)를 값으로 둔다."@ko .
+
+opdm:mateKeyProperty a owl:AnnotationProperty ;
+    skos:prefLabel "짝의 비교 속성"@ko ;
+    skos:definition "후보가 된 뒤 값까지 같아야 맞는다 (예: 피치). 다르면 '어긋남'으로 이유를 보여 준다. 한쪽이 값을 모르면 '알 수 없음'이다."@ko .
+
+opdm:fitsWith a owl:ObjectProperty , owl:SymmetricProperty ;
+    skos:prefLabel "규격상 맞음"@ko ;
+    skos:definition "결합 규칙이 맞는다고 판정한 두 품목. 설명서 근거(matesWith)와는 별개이며, 추론기가 아니라 규칙 질의로 계산한다."@ko .

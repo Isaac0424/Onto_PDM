@@ -1,0 +1,125 @@
+# =====================================================================
+# 예시 데이터 — sample-abox.ttl + sample-manual-abox.ttl 위에 얹는다. 분류 코드 · 품번 · 규칙은 모두 설명용이다.
+#   OPMS ontology 0.11.0 의 너트 · 와셔 계열(핵심 속성: 호칭 · 피치 · 내경 …)을 따른다.
+#   장면
+#     M3 볼트(P-00000000001 · P-00000000004)는 M3 보통나사 너트(P-00000000040)와 맞고, 피치를 모르는 너트(P-00000000044)는 '알 수 없음'
+#     M8 볼트(P-00000000041)는 보통나사 너트(P-00000000042)와 맞고, 가는나사 너트(P-00000000043)는 호칭이 같아도 피치가 달라 '어긋남'
+#     와셔(P-00000000045)는 호칭만 같으면 볼트 · 너트 모두와 맞는다 (와셔의 호칭 = 맞는 나사의 규격)
+#     설명서가 M8 볼트와 가는나사 너트를 같이 조립한다고 적었다 → 규격과 어긋나는 설명서 근거 (점검 질의가 잡는다)
+# =====================================================================
+@prefix opdm: <https://ontology.example.com/onto-pdm/core#> .
+@prefix cls:  <https://ontology.example.com/onto-pdm/class/> .
+@prefix mat:  <https://ontology.example.com/onto-pdm/material/> .
+@prefix part: <https://ontology.example.com/onto-pdm/part/> .
+@prefix rev:  <https://ontology.example.com/onto-pdm/revision/> .
+@prefix mrule: <https://ontology.example.com/onto-pdm/matingrule/> .
+@prefix st:   <https://ontology.example.com/onto-pdm/surface/> .
+@prefix chk:  <https://ontology.example.com/onto-pdm/chunk/> .
+@prefix pl:   <https://ontology.example.com/onto-pdm/passagelink/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# ---------- 분류 (예시): 너트 · 육각너트 · 와셔 ----------
+cls:C0102 a owl:Class ; rdfs:subClassOf cls:C0100 ;
+    skos:prefLabel "너트"@ko , "Nut"@en ;
+    skos:definition "암나사가 있어 볼트와 맞물리는 체결 부품"@ko ;
+    opdm:blockingProperty opdm:threadSize ;
+    opdm:matchKeyProperty opdm:threadSize , opdm:pitch , opdm:specMaterial , opdm:surfaceTreatment .
+cls:C010201 a owl:Class ; rdfs:subClassOf cls:C0102 ;
+    skos:prefLabel "육각너트"@ko , "Hex nut"@en .
+cls:C0103 a owl:Class ; rdfs:subClassOf cls:C0100 ;
+    skos:prefLabel "와셔"@ko , "Washer"@en ;
+    skos:definition "볼트 · 너트 아래에 끼워 하중을 나누거나 풀림을 막는 구멍 뚫린 판"@ko ;
+    opdm:blockingProperty opdm:threadSize ;
+    opdm:matchKeyProperty opdm:threadSize , opdm:innerDiameter , opdm:outerDiameter , opdm:thickness ,
+                          opdm:specMaterial , opdm:surfaceTreatment .
+
+# OPMS 0.11.0 은 볼트의 핵심 속성에 피치를 더했다
+cls:C0101 opdm:matchKeyProperty opdm:pitch .
+
+# ---------- 결합 규칙 ----------
+# 볼트 ↔ 너트: 호칭(공칭 지름)과 피치가 같아야 맞물린다.
+#   OPMS 의 너트에는 내경 속성이 없다. 너트의 구멍은 호칭이 정하므로 호칭 일치가 곧 내경 일치다.
+mrule:BoltNut a opdm:MatingRule ;
+    skos:prefLabel "볼트 ↔ 너트"@ko ;
+    skos:definition "나사 호칭이 같고 피치가 같으면 맞물린다. 호칭이 같아도 피치가 다르면(보통 · 가는 나사) 맞지 않는다."@ko ;
+    opdm:fromClass cls:C0101 ; opdm:toClass cls:C0102 ;
+    opdm:mateBlockingProperty opdm:threadSize ;
+    opdm:mateKeyProperty opdm:pitch .
+
+# 볼트 ↔ 와셔 · 너트 ↔ 와셔: 와셔의 호칭은 맞는 나사의 규격(M8용 = M8)이라 호칭만 본다. 피치는 와셔에 없다.
+mrule:BoltWasher a opdm:MatingRule ;
+    skos:prefLabel "볼트 ↔ 와셔"@ko ;
+    skos:definition "와셔의 호칭(M8용)이 볼트의 나사 호칭과 같으면 맞는다."@ko ;
+    opdm:fromClass cls:C0101 ; opdm:toClass cls:C0103 ;
+    opdm:mateBlockingProperty opdm:threadSize .
+
+mrule:NutWasher a opdm:MatingRule ;
+    skos:prefLabel "너트 ↔ 와셔"@ko ;
+    skos:definition "와셔의 호칭이 너트의 나사 호칭과 같으면 맞는다."@ko ;
+    opdm:fromClass cls:C0102 ; opdm:toClass cls:C0103 ;
+    opdm:mateBlockingProperty opdm:threadSize .
+
+# ---------- 기존 볼트에 피치를 더한다 (M3 보통나사 0.5) ----------
+part:P-00000000001 opdm:pitch 0.5 .
+part:P-00000000004 opdm:pitch 0.5 .
+
+# ---------- 새 품목 ----------
+part:P-00000000040 a cls:C010201 , opdm:StandardPart ;                 # M3 보통나사 너트 (SUS304)
+    opdm:partNumber "P-00000000040" ; skos:prefLabel "육각너트 M3"@ko ;
+    opdm:threadSize "M3" ; opdm:pitch 0.5 ;
+    opdm:hasMaterial mat:M000001 ; opdm:uom "EA" ;
+    opdm:currentRevision rev:P-00000000040-R00 .
+rev:P-00000000040-R00 a opdm:ItemRevision ; opdm:revisionLabel "R00" .
+
+part:P-00000000041 a cls:C0101 , opdm:StandardPart ;                   # M8x30 보통나사 볼트
+    opdm:partNumber "P-00000000041" ; skos:prefLabel "볼트 M8x30"@ko ;
+    opdm:threadSize "M8" ; opdm:length 30.0 ; opdm:pitch 1.25 ;
+    opdm:hasMaterial mat:M000001 ; opdm:uom "EA" ;
+    opdm:currentRevision rev:P-00000000041-R00 .
+rev:P-00000000041-R00 a opdm:ItemRevision ; opdm:revisionLabel "R00" .
+
+part:P-00000000042 a cls:C010201 , opdm:StandardPart ;                 # M8 보통나사 너트
+    opdm:partNumber "P-00000000042" ; skos:prefLabel "육각너트 M8"@ko ;
+    opdm:threadSize "M8" ; opdm:pitch 1.25 ;
+    opdm:hasMaterial mat:M000001 ; opdm:uom "EA" ;
+    opdm:currentRevision rev:P-00000000042-R00 .
+rev:P-00000000042-R00 a opdm:ItemRevision ; opdm:revisionLabel "R00" .
+
+part:P-00000000043 a cls:C010201 , opdm:StandardPart ;                 # M8 가는나사 너트 (피치 1.0): 호칭은 같고 피치가 다르다
+    opdm:partNumber "P-00000000043" ; skos:prefLabel "육각너트 M8 가는나사"@ko ;
+    opdm:threadSize "M8" ; opdm:pitch 1.0 ;
+    opdm:hasMaterial mat:M000001 ; opdm:uom "EA" ;
+    opdm:currentRevision rev:P-00000000043-R00 .
+rev:P-00000000043-R00 a opdm:ItemRevision ; opdm:revisionLabel "R00" .
+
+part:P-00000000044 a cls:C010201 , opdm:StandardPart ;                 # M3 너트, 피치가 등록되지 않았다
+    opdm:partNumber "P-00000000044" ; skos:prefLabel "육각너트 M3 (피치 미상)"@ko ;
+    opdm:threadSize "M3" ;
+    opdm:hasMaterial mat:M000002 ; opdm:uom "EA" ;
+    opdm:currentRevision rev:P-00000000044-R00 .
+rev:P-00000000044-R00 a opdm:ItemRevision ; opdm:revisionLabel "R00" .
+
+part:P-00000000045 a cls:C0103 , opdm:StandardPart ;                   # M3용 평와셔: 구멍 3.2
+    opdm:partNumber "P-00000000045" ; skos:prefLabel "평와셔 M3"@ko ;
+    opdm:threadSize "M3" ; opdm:innerDiameter 3.2 ; opdm:outerDiameter 7.0 ; opdm:thickness 0.5 ;
+    opdm:hasMaterial mat:M000001 ; opdm:uom "EA" ;
+    opdm:currentRevision rev:P-00000000045-R00 .
+rev:P-00000000045-R00 a opdm:ItemRevision ; opdm:revisionLabel "R00" .
+
+# ---------- 설명서 근거 ----------
+# 구절 102: M3 볼트와 M3 너트의 체결 → 규격과 일치한다
+chk:102 a opdm:DocumentChunk ;
+    opdm:chunkId 102 ; opdm:documentFileId "17" ; opdm:pageNumber 4 .
+pl:3 a opdm:PassageLink ;
+    opdm:onPassage chk:102 ; opdm:aboutItem part:P-00000000001 ; opdm:mateItem part:P-00000000040 ;
+    opdm:purpose "assembly" .
+
+# 구절 103: M8 볼트와 M8 가는나사 너트를 체결한다고 적었다 → 규격과 어긋난다 (설명서 오타 · 품목 오등록 후보)
+chk:103 a opdm:DocumentChunk ;
+    opdm:chunkId 103 ; opdm:documentFileId "17" ; opdm:pageNumber 5 .
+pl:4 a opdm:PassageLink ;
+    opdm:onPassage chk:103 ; opdm:aboutItem part:P-00000000041 ; opdm:mateItem part:P-00000000043 ;
+    opdm:purpose "assembly" .

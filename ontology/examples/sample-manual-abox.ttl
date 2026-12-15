@@ -1,0 +1,79 @@
+# =====================================================================
+# 예시 데이터 — sample-abox.ttl 위에 얹는다. 규격 · CAD 노드 · 설명서 구절 · 연결은 모두 설명용이다.
+#   장면: 뷰어에서 CAD 파일 31(R00)의 볼트 "M3x8"을 눌렀을 때
+#     - 등록 품목 중 같은 규격이 둘이다 (스테인리스 / 아연도금 강) → 이름만으로는 못 가른다
+#     - 설명서(파일 17) 3쪽 문장이 "SUS304 M3x8"이라고 적어서 하나로 좁혀진다
+#     - 같은 문장이 브래킷 L과 프레임의 결합 절차이므로, 그 절차까지 함께 보인다
+#   "M4x10"은 등록된 품목이 없다 → 등록 요청을 제안할 대상
+# =====================================================================
+@prefix opdm: <https://ontology.example.com/onto-pdm/core#> .
+@prefix cls:  <https://ontology.example.com/onto-pdm/class/> .
+@prefix mat:  <https://ontology.example.com/onto-pdm/material/> .
+@prefix part: <https://ontology.example.com/onto-pdm/part/> .
+@prefix rev:  <https://ontology.example.com/onto-pdm/revision/> .
+@prefix prod: <https://ontology.example.com/onto-pdm/product/> .
+@prefix st:   <https://ontology.example.com/onto-pdm/surface/> .
+@prefix cad:  <https://ontology.example.com/onto-pdm/cad/> .
+@prefix chk:  <https://ontology.example.com/onto-pdm/chunk/> .
+@prefix pl:   <https://ontology.example.com/onto-pdm/passagelink/> .
+@prefix men:  <https://ontology.example.com/onto-pdm/mention/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# ---------- 볼트 분류가 선언하는 "같은 규격" 기준 (OPMS Bolt.key_properties 와 같은 구성) ----------
+cls:C0101 opdm:blockingProperty  opdm:threadSize ;
+          opdm:matchKeyProperty  opdm:threadSize , opdm:length , opdm:specMaterial , opdm:surfaceTreatment .
+
+# ---------- 재료 · 표면처리 ----------
+mat:M000004 a cls:M0110 ;                     # 강 계열 (스테인리스가 아니다)
+    skos:prefLabel "S45C"@ko ; opdm:density 7.85 .
+
+st:Zn a opdm:SurfaceTreatment ;
+    skos:prefLabel "아연도금"@ko ; skos:altLabel "Zn" , "Zinc plated" .
+
+# ---------- 등록 품목: 기존 P-00000000001 에 규격 속성을 더하고, 같은 M3x8 의 다른 재료 품목을 하나 더 ----------
+part:P-00000000001 opdm:threadSize "M3" ; opdm:length 8.0 .
+
+part:P-00000000004 a cls:C0101 , opdm:StandardPart ;
+    opdm:partNumber "P-00000000004" ;
+    skos:prefLabel "볼트 M3x8 아연도금"@ko ;
+    opdm:threadSize "M3" ; opdm:length 8.0 ;
+    opdm:hasMaterial mat:M000004 ;
+    opdm:surfaceTreatment st:Zn ;
+    opdm:uom "EA" ;
+    opdm:currentRevision rev:P-00000000004-R00 .
+rev:P-00000000004-R00 a opdm:ItemRevision ; opdm:revisionLabel "R00" .
+
+# ---------- CAD 노드 (파일 31, R00): 이름에서 읽은 규격만 있다 ----------
+cad:31-R00-M3x8 a opdm:CadNode ;
+    opdm:documentFileId "31" ; opdm:assetRevision "R00" ; opdm:cadProductName "M3x8" ; opdm:nodeId "M3x8" ;
+    opdm:inferredClass cls:C0101 ;
+    opdm:threadSize "M3" ; opdm:length 8.0 ; opdm:specSource "name" .
+
+cad:31-R00-M4x10 a opdm:CadNode ;
+    opdm:documentFileId "31" ; opdm:assetRevision "R00" ; opdm:cadProductName "M4x10" ; opdm:nodeId "M4x10" ;
+    opdm:inferredClass cls:C0101 ;
+    opdm:threadSize "M4" ; opdm:length 10.0 ; opdm:specSource "name" .
+
+# 이름이 정확히 맞아 이미 확정된 연결 (규격 매칭이 아니라 별칭 매칭): 브래킷 L
+cad:31-R00-Bracket_L a opdm:CadNode ;
+    opdm:documentFileId "31" ; opdm:assetRevision "R00" ; opdm:cadProductName "Bracket_L" ; opdm:nodeId "Bracket_L" .
+part:P-00000000002 opdm:hasRepresentation cad:31-R00-Bracket_L .
+
+# ---------- 설명서 구절 (문서 파일 17) ----------
+chk:101 a opdm:DocumentChunk ;
+    opdm:chunkId 101 ; opdm:documentFileId "17" ; opdm:pageNumber 3 ;
+    opdm:appliesToProduct prod:HCR3A .
+    # 본문: "프레임에 브래킷 L을 SUS304 M3x8 볼트 4개로 체결한다."  (그래프에는 없다. Postgres doc_chunk 101)
+
+men:1 a opdm:SpecMention ;
+    opdm:inPassage chk:101 ;
+    opdm:threadSize "M3" ; opdm:length 8.0 ;
+    opdm:specMaterial mat:M000001 ;           # 본문의 "SUS304"
+    opdm:specSource "manual_text" .
+
+# 품목-구절 연결 (확정): 브래킷 L ↔ 프레임, 조립 절차
+pl:1 a opdm:PassageLink ;
+    opdm:onPassage chk:101 ; opdm:aboutItem part:P-00000000002 ; opdm:mateItem part:P-00000000010 ;
+    opdm:purpose "assembly" .

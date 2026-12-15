@@ -1,0 +1,18 @@
+[
+  {
+    "id": "cad-reducer",
+    "kind": "cad",
+    "document_file_id": "31",
+    "revision": "R00",
+    "label": "REDUCER-01",
+    "node_id": "/J1/REDUCER-01"
+  },
+  {
+    "id": "image-reducer",
+    "kind": "image",
+    "document_file_id": "32",
+    "revision": "R00",
+    "label": "REDUCER-01 사진",
+    "bbox": [0, 0, 1, 1]
+  }
+]

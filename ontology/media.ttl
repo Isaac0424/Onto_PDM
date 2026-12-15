@@ -1,0 +1,30 @@
+# Optional vocabulary for document evidence and CAD/image anchors.
+# Asset identifiers include file revision and selector; names are not identifiers.
+@prefix opdm: <https://ontology.example.com/onto-pdm/core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+opdm:DocumentChunk a owl:Class ;
+    skos:prefLabel "문서 근거 구절"@ko ;
+    skos:definition "문서 파일과 페이지로 역추적할 수 있는 추출 텍스트"@ko .
+opdm:DigitalAsset a owl:Class ;
+    skos:prefLabel "디지털 표현"@ko ;
+    skos:definition "파일 리비전과 선택자로 식별하는 CAD 노드 또는 이미지 영역"@ko .
+opdm:CadNode a owl:Class ; rdfs:subClassOf opdm:DigitalAsset ;
+    skos:prefLabel "CAD 노드"@ko ;
+    skos:definition "특정 CAD 파일 리비전 안의 안정적인 노드 식별자로 지정하는 형상"@ko .
+opdm:ImageRegion a owl:Class ; rdfs:subClassOf opdm:DigitalAsset ;
+    skos:prefLabel "이미지 영역"@ko ;
+    skos:definition "특정 이미지 파일 리비전 전체 또는 정규화한 사각 영역"@ko .
+
+opdm:hasRepresentation a owl:ObjectProperty ;
+    rdfs:domain opdm:Item ; rdfs:range opdm:DigitalAsset ;
+    skos:prefLabel "디지털 표현을 가짐"@ko ;
+    skos:definition "같은 품목을 CAD 노드와 이미지 영역에 각각 연결한다"@ko .
+opdm:documentFileId a owl:DatatypeProperty ; rdfs:range xsd:string .
+opdm:assetRevision a owl:DatatypeProperty ; rdfs:range xsd:string .
+opdm:nodeId a owl:DatatypeProperty ; rdfs:range xsd:string .
+opdm:boundingBox a owl:DatatypeProperty ; rdfs:range xsd:string .
+opdm:pageNumber a owl:DatatypeProperty ; rdfs:range xsd:integer .

@@ -9,6 +9,7 @@ CAD 파일 · 사양서 · 설명서 · BOM을 **품번** 기준으로 묶어 �
 | 온톨로지 · 검사 규칙 | [ontology/](ontology/) | GraphDB용 TBox, SHACL, 예시 데이터. 검사 스크립트 포함 |
 | 3D 분해도 뷰어 | [src/](src/) | explode-studio 라이브러리. 웹 화면의 3D 탭이 이걸 쓴다 ([아래](#분해도-스튜디오-explode-studio)) |
 | AI 이름 · 설명 서버 | [server/](server/) | Claude API를 부르는 예제 서버 (선택) |
+| 문서 온톨로지 에이전트 | [agent/](agent/README.md) | LangGraph + Claude. 문서 → 분류·관계 정의 → 검증 → 사람 검토, CAD·이미지 연결 제안 |
 | 설계 문서 | [docs/](docs/) | PDM, 통합 품번 · 온톨로지 · 분류 에이전트 |
 
 ## Quick Start
@@ -89,6 +90,10 @@ python -m venv .venv
 .venv/Scripts/python ontology/tests/check_ontology.py
 .venv/Scripts/python ontology/tests/check_ontology.py --qudt
 ```
+
+## 문서 온톨로지 에이전트
+
+문서 기반 온톨로지 에이전트의 설치·실행·검토 명령은 [agent/README.md](agent/README.md)에 있다. PDF·TXT·MD·기존 PDM 구절 JSON을 입력하고 검토용 JSON/Turtle을 저장한다.
 
 ## 데이터베이스 설치
 

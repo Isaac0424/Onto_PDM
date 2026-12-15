@@ -29,6 +29,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+agent/.runs/
 
 # Logs and operating-system files
 *.log

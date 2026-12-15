@@ -1,0 +1,169 @@
+# =====================================================================
+# CAD · 설명서 · 등록 품목을 "규격"으로 잇는 온톨로지 (TBox 확장)
+#   core.ttl, media.ttl 과 함께 올린다. (media.ttl 의 DocumentChunk · CadNode · hasRepresentation 을 그대로 쓴다)
+#   설계: docs/cad-manual-ontology-design.md
+#
+#   규격 속성(threadSize · length · …)에는 rdfs:domain 을 일부러 두지 않는다.
+#   CAD 노드와 설명서 언급(SpecMention)에도 같은 속성을 쓰는데, domain 을 Item 으로 두면
+#   추론기가 CAD 노드와 언급까지 "품목"으로 분류해 버린다.
+#   같은 이유로 재료는 opdm:specMaterial 을 쓰고, 품목의 opdm:hasMaterial 은 그 하위 속성으로 둔다.
+# =====================================================================
+@prefix opdm:         <https://ontology.example.com/onto-pdm/core#> .
+@prefix owl:          <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:          <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:         <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:          <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:         <http://www.w3.org/2004/02/skos/core#> .
+@prefix dct:          <http://purl.org/dc/terms/> .
+@prefix unit:         <http://qudt.org/vocab/unit/> .
+@prefix quantitykind: <http://qudt.org/vocab/quantitykind/> .
+
+<https://ontology.example.com/onto-pdm/manual>
+    a owl:Ontology ;
+    owl:versionIRI <https://ontology.example.com/onto-pdm/manual/0.1.0> ;
+    rdfs:label "Onto PDM CAD · 설명서 연결 온톨로지"@ko ;
+    dct:description "규격을 연결 고리로 CAD 노드, 설명서 구절, 등록 품목을 잇는다. 승인된 연결만 그래프에 발행한다."@ko .
+
+# ---------------------------------------------------------------------
+# 분류가 선언하는 "같은 규격" 기준 (OPMS 의 key_properties 와 같은 생각)
+#   분류 클래스에 달고, 하위 분류는 가장 가까운 상위 분류의 선언을 물려받는다(코드가 위로 올라가며 찾는다).
+# ---------------------------------------------------------------------
+opdm:matchKeyProperty a owl:AnnotationProperty ;
+    skos:prefLabel "규격 비교 속성"@ko ;
+    skos:definition "이 분류의 품목이 같은 규격인지 가를 때 비교하는 속성. 값이 서로 다르면 같은 규격이 아니다."@ko .
+opdm:blockingProperty a owl:AnnotationProperty ;
+    skos:prefLabel "필수 일치 속성"@ko ;
+    skos:definition "후보를 좁히는 첫 관문. 이 속성이 같아야만 비교 대상이 된다 (예: 볼트의 나사 규격)."@ko .
+opdm:inferredClass a owl:AnnotationProperty ;
+    skos:prefLabel "추정 분류"@ko ;
+    skos:definition "CAD 이름 · 형상으로 추정한 분류. 확정이 아니라 후보 범위를 정하는 데만 쓴다."@ko .
+
+opdm:specSource a owl:DatatypeProperty ;
+    rdfs:range xsd:string ;
+    skos:prefLabel "규격 출처"@ko ;
+    skos:definition "name(CAD 이름) · manual_text(설명서 문장) · geometry_estimate(형상 추정) · manual_entry(사람 입력). massSource 와 같은 방식이다."@ko .
+
+# ---------------------------------------------------------------------
+# 규격 속성 (domain 없음: 품목 · CAD 노드 · 설명서 언급이 같이 쓴다)
+# ---------------------------------------------------------------------
+opdm:threadSize a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    skos:prefLabel "나사 규격"@ko , "Thread size"@en ;
+    skos:definition "공칭 나사 호칭. M3, M4.5 형식 (^M[0-9]+(\\.[0-9]+)?$)."@ko .
+
+opdm:length a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "길이"@ko , "Length"@en ;
+    skos:definition "값은 항상 mm."@ko .
+
+opdm:pitch a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "피치"@ko , "Pitch"@en .
+
+opdm:strengthGrade a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    skos:prefLabel "강도 등급"@ko , "Strength grade"@en ;
+    skos:definition "8.8, 10.9, A2-70 같은 표기를 그대로 둔다."@ko .
+
+opdm:widthAcrossFlats a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "이면폭"@ko , "Width across flats"@en .
+
+opdm:flangeDiameter a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "플랜지 지름"@ko , "Flange diameter"@en .
+
+# 너트 · 와셔 계열 (OPMS ontology 0.11.0 에서 가져온 속성. 이름이 같다)
+opdm:innerDiameter a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "내경"@ko , "Inner diameter"@en ;
+    skos:definition "와셔의 구멍 지름. 호칭(threadSize)이 같아도 비표준 구멍(M8에 9.0)은 표준(8.4)과 다른 부품이다."@ko .
+
+opdm:outerDiameter a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "외경"@ko , "Outer diameter"@en .
+
+opdm:thickness a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "두께"@ko , "Thickness"@en .
+
+opdm:nutHeight a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    opdm:quantityKind quantitykind:Length ; opdm:unit unit:MilliM ;
+    skos:prefLabel "너트 높이"@ko , "Nut height"@en .
+
+opdm:SurfaceTreatment a owl:Class ;
+    skos:prefLabel "표면처리"@ko , "Surface treatment"@en ;
+    skos:definition "아연도금, 흑색산화 같은 표면처리 개체의 분류. 이름과 동의어는 SKOS 로 둔다."@ko .
+
+opdm:surfaceTreatment a owl:ObjectProperty ; rdfs:range opdm:SurfaceTreatment ;
+    skos:prefLabel "표면처리"@ko .
+
+# 재료: 품목의 hasMaterial 은 specMaterial 의 하위 속성. CAD 노드 · 언급은 specMaterial 만 쓴다.
+#   값은 재료 등급(SUS304) 개체이거나 재료 계열(스테인리스강) 클래스다. 계열 값은 그 계열의 모든 등급과 양립한다.
+opdm:specMaterial a owl:ObjectProperty ;
+    skos:prefLabel "규격상 재료"@ko .
+opdm:hasMaterial rdfs:subPropertyOf opdm:specMaterial .
+
+# ---------------------------------------------------------------------
+# CAD 쪽 (media.ttl 의 CadNode 에 속성 추가)
+#   CadNode 하나 = cad_product 한 행(파일 + 리비전 + STEP 제품명). 같은 부품이 3개여도 노드는 하나다.
+#   cad_product 의 id 는 다시 추출하면 바뀌므로, 안정적인 열쇠는 제품명이다.
+# ---------------------------------------------------------------------
+opdm:cadProductName a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    skos:prefLabel "STEP 제품명"@ko ;
+    skos:definition "STEP 파일에 적힌 이름 그대로. (document_file_id, 리비전, 제품명)이 노드를 식별한다."@ko .
+
+# ---------------------------------------------------------------------
+# 설명서 쪽 (media.ttl 의 DocumentChunk 에 속성 추가)
+#   구절 본문은 그래프에 넣지 않는다. Postgres doc_chunk.id 로 되짚어 가져온다.
+# ---------------------------------------------------------------------
+opdm:chunkId a owl:DatatypeProperty ; rdfs:range xsd:integer ;
+    skos:prefLabel "구절 번호"@ko ;
+    skos:definition "Postgres doc_chunk.id. 본문 · 근거 강조는 여기서 가져온다."@ko .
+
+opdm:appliesToProduct a owl:ObjectProperty ;
+    rdfs:domain opdm:DocumentChunk ; rdfs:range opdm:Product ;
+    skos:prefLabel "적용 제품"@ko ;
+    skos:definition "특정 제품에만 해당하는 구절 (doc_chunk_product). 없으면 공통 구절."@ko .
+
+# 설명서 문장이 말한 규격. 구절 하나에 여러 개일 수 있고, 규격 속성은 품목과 같은 것을 쓴다.
+opdm:SpecMention a owl:Class ;
+    skos:prefLabel "규격 언급"@ko , "Spec mention"@en ;
+    skos:definition "설명서 구절에서 뽑은 규격 서술 (\"SUS304 M3x8 볼트\"). CAD 노드에 빠진 속성(재료 등)을 채우는 증거다."@ko .
+
+opdm:inPassage a owl:ObjectProperty ;
+    rdfs:domain opdm:SpecMention ; rdfs:range opdm:DocumentChunk ;
+    skos:prefLabel "언급된 구절"@ko .
+
+# ---------------------------------------------------------------------
+# 품목 ↔ 구절 연결 (item_passage_link 를 노드로: 목적 · 결합 대상이 관계의 속성이라 BomLine 과 같은 방식)
+#   확정(confirmed)된 연결만 발행한다. 제안(suggested) · 거절(rejected)은 Postgres 에만 있다.
+# ---------------------------------------------------------------------
+opdm:PassageLink a owl:Class ;
+    skos:prefLabel "품목-구절 연결"@ko , "Passage link"@en ;
+    skos:definition "품목이 설명서의 어느 구절에 근거하는가. 목적(정의 · 조립 · 분해 · 참고)과 결합 대상을 가진다."@ko .
+
+opdm:onPassage a owl:ObjectProperty ;
+    rdfs:domain opdm:PassageLink ; rdfs:range opdm:DocumentChunk ;
+    skos:prefLabel "근거 구절"@ko .
+
+opdm:aboutItem a owl:ObjectProperty ;
+    rdfs:domain opdm:PassageLink ; rdfs:range opdm:Item ;
+    skos:prefLabel "대상 품목"@ko .
+
+opdm:hasPassageLink a owl:ObjectProperty ;
+    owl:inverseOf opdm:aboutItem ;
+    skos:prefLabel "품목의 구절 연결"@ko .
+
+opdm:mateItem a owl:ObjectProperty ;
+    rdfs:domain opdm:PassageLink ; rdfs:range opdm:Item ;
+    skos:prefLabel "결합 대상"@ko ;
+    skos:definition "조립 · 분해 절차일 때만. 이 구절이 두 품목의 결합을 설명한다."@ko .
+
+opdm:purpose a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    skos:prefLabel "목적"@ko ;
+    skos:definition "definition · assembly · disassembly · reference (item_passage_link.purpose 와 같은 값)."@ko .
+
+# 설명서 근거로 확인된 결합 관계. 방향이 없다.
+opdm:matesWith a owl:ObjectProperty , owl:SymmetricProperty ;
+    owl:propertyChainAxiom ( opdm:hasPassageLink opdm:mateItem ) ;
+    skos:prefLabel "결합됨"@ko ;
+    skos:definition "설명서의 조립 · 분해 절차에서 함께 언급된 두 품목. 근거 구절은 PassageLink 로 되짚는다."@ko .

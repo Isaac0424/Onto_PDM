@@ -80,6 +80,30 @@ def graph_publish(
     typer.echo(json.dumps(counts, ensure_ascii=False))
 
 
+@graph_app.command("publish-rules")
+def graph_publish_rules(
+    uri: Annotated[str, typer.Option(envvar="NEO4J_URI")] = "bolt://127.0.0.1:7687",
+    user: Annotated[str | None, typer.Option(envvar="NEO4J_USER")] = None,
+    password: Annotated[str | None, typer.Option(envvar="NEO4J_PASSWORD")] = None,
+) -> None:
+    """rules/ 의 조립 규칙을 Neo4j 에 발행한다 (:AssemblyRule 등 PDM 소유 라벨, OPMS 의 :Class 는 읽기만, MERGE 멱등)."""
+    from onto_pdm.graph import GraphPublishError, apply_rules_schema, export_rules, publish_rules_data
+    from onto_pdm.rulebook import RulebookStore
+
+    snap = RulebookStore.from_env().snapshot()
+    if snap.state != "ok" or snap.book is None:
+        typer.echo(f"rulebook_{snap.state}: {snap.message}", err=True)  # 검증에 실패한 규칙집은 내보내지 않는다
+        raise typer.Exit(1)
+    try:
+        with _driver(uri, user, password) as driver:
+            apply_rules_schema(driver)
+            counts = publish_rules_data(driver, export_rules(snap.book))
+    except GraphPublishError as e:
+        typer.echo(f"{e.code}: {e}", err=True)
+        raise typer.Exit(1) from e
+    typer.echo(json.dumps(counts, ensure_ascii=False))
+
+
 _DISPOSITION_FOR = {"work_order": "apply_new", "purchase_order_line": "amend", "stock_lot": "use_up"}
 
 

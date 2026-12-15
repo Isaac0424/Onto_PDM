@@ -42,6 +42,9 @@ export function FastenerBlock({ view, onPick }: { view: ShapeView; onPick(code: 
     : (result.ambiguous || close) ? '후보가 여러 개예요 — 1·2위 점수가 가까워 하나로 정하지 않았어요.'
     : undefined;
 
+  // 확정한 종류는 후보 목록(상위 4개)에 없어도, 분석이 바뀌어 후보가 사라졌어도 늘 취소할 수 있게 맨 위에 따로 보인다
+  const pickedLabel = pickedClass ? (result.candidates.find(c => c.classCode === pickedClass)?.label ?? pickedClass) : undefined;
+
   const copy = async () => {
     try { await navigator.clipboard.writeText(draft ?? ''); setCopied(true); } catch { setCopied(false); }
   };
@@ -49,6 +52,13 @@ export function FastenerBlock({ view, onPick }: { view: ShapeView; onPick(code: 
   return (
     <section className="fast-block" aria-label="형상으로 본 볼트 종류">
       <h3>형상으로 본 볼트 종류</h3>
+      {pickedClass && (
+        <div className="fast-picked" role="status" aria-label="확정한 볼트 종류">
+          <Icon name="check_circle" size={16} />
+          <span>확정한 종류 <b>{pickedLabel}</b></span>
+          <button type="button" className="btn btn-sm fast-cancel" aria-label="종류 확정 취소" onClick={() => { setCopied(false); onPick(undefined); }}>확정 취소</button>
+        </div>
+      )}
       {notice && <p className="fast-note" role="note"><Icon name="info" size={14} />{notice}</p>}
       {list.length > 0 && (
         <ul className="fast-list" aria-label="볼트 종류 후보">
@@ -72,7 +82,7 @@ export function FastenerBlock({ view, onPick }: { view: ShapeView; onPick(code: 
                 </details>
                 <div className="attr-actions">
                   {picked
-                    ? <button type="button" className="btn btn-sm" aria-label={`${c.label} 확정 취소`} onClick={() => { setCopied(false); onPick(undefined); }}>확정 취소</button>
+                    ? <button type="button" className="btn btn-sm fast-cancel" aria-label={`${c.label} 확정 취소`} onClick={() => { setCopied(false); onPick(undefined); }}>확정 취소</button>
                     : <button type="button" className="btn btn-primary btn-sm" aria-label={`${c.label} 이 종류로 확정`} onClick={() => { setCopied(false); onPick(c.classCode); }}><Icon name="check" size={16} />이 종류로 확정</button>}
                 </div>
               </li>

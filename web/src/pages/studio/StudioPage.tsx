@@ -403,6 +403,17 @@ export function StudioPage() {
     setConfirmed(prev => new Map(prev).set(name, { ...m, ...picked, status: 'matched', method: m.method ?? 'exact' }));
   }, [matches]);
 
+  // 사람이 확정한 품번을 취소하면 처음 찾은 결과(후보를 고르는 상태)로 돌아간다
+  const unconfirm = useCallback((name: string) => {
+    setConfirmed(prev => {
+      if (!prev.has(name)) return prev;
+      const next = new Map(prev);
+      next.delete(name);
+      return next;
+    });
+  }, []);
+  const confirmedNames = useMemo(() => new Set(confirmed.keys()), [confirmed]);
+
   // 안내가 가리킬 부품: 고른 부품, 없으면 지금 단계의 대표 부품
   const activeLayer = studio.step >= 2 ? layers[studio.step - 2] : undefined;
   const focusName = selected?.name ?? (activeLayer ? parts[activeLayer.partIds[0]!]?.name : undefined);
@@ -505,17 +516,9 @@ export function StudioPage() {
       <div className="holo-backdrop" aria-hidden />
 
       <div className="holo-main">
-        <header className="holo-head">
-          <div>
-            <p className="holo-eyebrow">CAD 관리</p>
-            <h1>CAD 스튜디오</h1>
-          </div>
-          <div className="row holo-actions">
-            <button type="button" className="btn" onClick={() => cadInput.current?.click()}><Icon name="upload_file" size={16} />CAD 올리기</button>
-            <input ref={cadInput} type="file" hidden aria-label="CAD 파일" accept=".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf"
-              onChange={e => { const f = e.target.files?.[0]; if (f) void registerCad(f); e.target.value = ''; }} />
-          </div>
-        </header>
+        <h1 className="holo-title-sr">CAD 스튜디오</h1>
+        <input ref={cadInput} type="file" hidden aria-label="CAD 파일" accept=".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf"
+          onChange={e => { const f = e.target.files?.[0]; if (f) void registerCad(f); e.target.value = ''; }} />
 
         {studio.error && <div className="banner banner-danger" role="alert">{studio.error}</div>}
         {vaultError && <div className="banner banner-danger" role="alert">{vaultError}</div>}
@@ -568,7 +571,7 @@ export function StudioPage() {
           <OntologyPanel
             model={model} parts={parts} matches={effective}
             {...(selected ? { selectedName: selected.name } : {})}
-            onConfirm={confirm}
+            onConfirm={confirm} onUnconfirm={unconfirm} confirmedNames={confirmedNames}
           />
         ) : (
           <AttributePanel

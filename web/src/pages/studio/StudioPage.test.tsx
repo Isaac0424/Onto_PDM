@@ -263,10 +263,10 @@ describe('CAD 스튜디오: 보유 품번 · 규칙 · 온톨로지를 읽어 �
     expect(within(list).getByText('두께')).toBeInTheDocument();                                      // 크기 3 mm 에서 계산한 값
   });
 
-  it('머리에 CAD 올리기만 있고 사양서 올리기 · BOM 올리기는 없다', async () => {
+  it('CAD 올리는 곳은 목록의 CAD 등록뿐이고 사양서 올리기 · BOM 올리기는 없다 (머리 칸은 없다)', async () => {
     await renderPage(createEmptyApi());
     await screen.findByRole('region', { name: '제조 순서' });
-    expect(screen.getByRole('button', { name: /CAD 올리기/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /CAD 등록/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /사양서 올리기/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /BOM 올리기/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('사양서 파일')).not.toBeInTheDocument();

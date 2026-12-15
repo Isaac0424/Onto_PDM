@@ -110,7 +110,7 @@ export function OntologyGraph({ graph, label }: { graph: Graph; label: string })
  * 고르지 않으면 모델 전체의 분류 분포를 그래프로 보인다.
  */
 export function OntologyPanel({
-  model, parts, matches, selectedName, onConfirm,
+  model, parts, matches, selectedName, onConfirm, onUnconfirm, confirmedNames,
 }: {
   model: string;
   parts: PartInfo[];
@@ -118,6 +118,10 @@ export function OntologyPanel({
   selectedName?: string;
   /** 후보 중 하나를 고르면 itemNo 가 함께 온다 */
   onConfirm(name: string, itemNo?: string): void;
+  /** 사람이 확정한 품번을 취소한다(후보를 다시 고르는 상태로 돌아간다) */
+  onUnconfirm?(name: string): void;
+  /** 사람이 품번을 확정한 부품 이름 (자동으로 찾은 것은 취소할 것이 없다) */
+  confirmedNames?: ReadonlySet<string>;
 }) {
   const { api } = useSession();
   const match = selectedName ? matches.get(selectedName) : undefined;
@@ -210,6 +214,11 @@ export function OntologyPanel({
               <><dt>별칭</dt><dd className="row">{item.data.detail.identifiers.map(i => <span key={`${i.scheme}${i.value}`} className="chip" title={ID_SCHEME[i.scheme]}>{i.value}</span>)}</dd></>
             ) : null}
           </dl>
+          {onUnconfirm && confirmedNames?.has(selectedName) && (
+            <div className="row onto-actions">
+              <button type="button" className="btn btn-sm fast-cancel" aria-label="품번 확정 취소" onClick={() => onUnconfirm(selectedName)}>품번 확정 취소</button>
+            </div>
+          )}
           {estimateNote(match) && <p className="cand-estimate" role="note">{estimateNote(match)}</p>}
           {match.status === 'suggested' && match.candidates && match.candidates.length > 0 ? (
             <>

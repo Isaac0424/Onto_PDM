@@ -58,4 +58,31 @@ describe('형상으로 본 볼트 종류 블록', () => {
     await user.click(within(items[1]!).getByRole('button', { name: 'B 확정 취소' }));
     expect(onPick).toHaveBeenCalledWith(undefined);
   });
+  it('확정한 종류는 맨 위에 따로 보이고, 후보 목록에 없어도 거기서 취소할 수 있다', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    const list = [
+      cand('SocketHeadBolt', 'A', 'Socket', 0.9), cand('ButtonHeadBolt', 'B', 'Button', 0.5, true), cand('CountersunkHeadBolt', 'C', 'Countersunk', 0.4, true),
+      cand('HexBolt', 'D', 'Hex', 0.3), cand('HexFlangeBolt', 'E', 'HexFlange', 0.2),
+    ];
+    render(<FastenerBlock view={{ status: 'done', result: result(list), pickedClass: 'HexFlangeBolt' }} onPick={onPick} />);   // E 는 5위라 목록에 안 나온다
+    const banner = screen.getByRole('status', { name: '확정한 볼트 종류' });
+    expect(banner).toHaveTextContent('확정한 종류 E');
+    await user.click(within(banner).getByRole('button', { name: '종류 확정 취소' }));
+    expect(onPick).toHaveBeenCalledWith(undefined);
+  });
+
+  it('후보가 하나도 없어도(분석이 바뀐 뒤) 확정한 종류는 코드로 보이고 취소할 수 있다', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<FastenerBlock view={{ status: 'done', result: result([], { confidence: 0 }), pickedClass: 'SocketHeadBolt' }} onPick={onPick} />);
+    expect(screen.getByRole('status', { name: '확정한 볼트 종류' })).toHaveTextContent('SocketHeadBolt');
+    await user.click(screen.getByRole('button', { name: '종류 확정 취소' }));
+    expect(onPick).toHaveBeenCalledWith(undefined);
+  });
+
+  it('확정하지 않았으면 확정 배너가 없다', () => {
+    render(<FastenerBlock view={{ status: 'done', result: result([cand('SocketHeadBolt', 'A', 'Socket', 0.9)]) }} onPick={() => {}} />);
+    expect(screen.queryByRole('status', { name: '확정한 볼트 종류' })).not.toBeInTheDocument();
+  });
 });

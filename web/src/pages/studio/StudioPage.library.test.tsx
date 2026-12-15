@@ -241,7 +241,7 @@ describe('시작할 때 무엇을 여는가 (예시 모델 없이)', () => {
     const steps = screen.getByRole('region', { name: '제조 순서' });
     expect(within(steps).getByText('CAD 파일을 올리면 제조 순서가 나옵니다.')).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: /단계나 부품을 고르면/ })).not.toBeInTheDocument();   // 조립 안내 자막도 없다
-    expect(screen.getAllByRole('button', { name: 'CAD 올리기' })).toHaveLength(2);                    // 머리와 안내 안, 둘 다 올릴 수 있다
+    expect(screen.getAllByRole('button', { name: 'CAD 올리기' })).toHaveLength(1);                    // 머리 칸은 없고, 안내 안에만 있다
     expect(screen.getByText('CAD 없음')).toBeInTheDocument();
   });
 

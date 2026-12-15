@@ -114,6 +114,23 @@ describe('CAD 형상 추정 규격으로 보유 품번 찾기', () => {
     expect(within(steps).getByText('보유 1')).toBeInTheDocument();
   }, 30_000);
 
+  it('확정한 품번은 "품번 확정 취소"로 되돌린다: 다시 후보를 고르는 상태(추정 · 보유 0)로 돌아간다', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    const steps = await stepsPanel();
+    await waitFor(() => expect(row(steps, 'BOLT-M4X10')).toHaveTextContent('후보 P-00000000047 · 추정'), { timeout: 20_000 });
+    await user.click(row(steps, 'BOLT-M4X10'));
+    await user.click(screen.getByRole('tab', { name: '온톨로지' }));
+    expect(screen.queryByRole('button', { name: '품번 확정 취소' })).not.toBeInTheDocument();        // 확정 전에는 취소할 것이 없다
+    await user.click(await screen.findByRole('button', { name: 'P-00000000047 이 품번으로 확정' }));
+    await waitFor(() => expect(within(steps).getByText('보유 1')).toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: '품번 확정 취소' }));
+    await waitFor(() => expect(row(steps, 'BOLT-M4X10')).toHaveTextContent('후보 P-00000000047 · 추정'));
+    expect(within(steps).getByText('보유 0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '품번 확정 취소' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'P-00000000047 이 품번으로 확정' })).toBeInTheDocument();   // 후보 목록이 다시 보인다
+  }, 30_000);
+
   it('OPMS 연결이 안 되면 묻지 않는다: "연결 안 됨"이고, 연결이 돌아오면 그때 찾는다', async () => {
     const user = userEvent.setup();
     await renderPage({ backend: 'down' });

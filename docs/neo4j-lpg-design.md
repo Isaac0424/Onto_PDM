@@ -10,6 +10,7 @@ PDM과 OPMS(`ernest_hemingway_OPMS`)가 **같은 Neo4j를 쓰기로** 해서, Gr
 | [neo4j/sample.cypher](../neo4j/sample.cypher) | `ontology/examples/sample-abox.ttl`을 옮긴 예시 데이터. PDM의 몫만 쓴다 (멱등) |
 | [neo4j/checks.cypher](../neo4j/checks.cypher) | `shapes-data.ttl`(SHACL)을 옮긴 검사 규칙 27개 |
 | [neo4j/queries.cypher](../neo4j/queries.cypher) | OWL 추론이 하던 일을 대신하는 경로 질의 |
+| [neo4j/rules-schema.cypher](../neo4j/rules-schema.cypher) · [neo4j/rules-checks.cypher](../neo4j/rules-checks.cypher) | 조립 규칙 라벨(`AssemblyRule` 등)의 고유 제약 · 데이터 검사 (10장) |
 | [neo4j/test/opms-standin.cypher](../neo4j/test/opms-standin.cypher) | OPMS가 이미 만들어 둔 것(분류 · 재료 · `:Part`)의 축소 모사. 시험 전용 |
 | [neo4j/test/verify.py](../neo4j/test/verify.py) | 위 전부를 일회용 Neo4j 5.26 컨테이너에서 확인 (49개). `python neo4j/test/verify.py` |
 
@@ -22,6 +23,7 @@ OPMS의 `registry ontology sync`는 **YAML에 없는 온톨로지 노드·관계
 | OPMS | `Class` `Property` `Scheme` `Concept` `Term` `Rule` `OntologyVersion` | **읽기만.** 분류 · 재료 · 동의어는 OPMS의 YAML·CSV가 원본이다 |
 | OPMS | `Part` `Supplier` `SupplierPart` `SourceDoc` `Sequence` `PartReservation` `DedupeLock` | **읽기만.** `:Part`에는 라벨도 속성도 달지 않는다. 품번은 OPMS `Sequence` · 예약이 발급한다 |
 | PDM | `PdmItem` `ItemRevision` `ProductModel` `PartIdentifier` `MaterialProfile` | 쓰고 지운다. OPMS sync가 건드리지 않는다 |
+| PDM | `AssemblyRule` `AssemblyOperation` `AssemblyTool` `RuleParameter` `RuleCaution` | 조립 규칙(`rules/*.yaml`)의 발행 사본. 쓰고 지운다. OPMS `:Class`에는 `APPLIES_TO_CLASS` 관계선으로만 닿는다 (10장) |
 
 PDM 노드가 OPMS 노드를 가리키는 연결은 하나뿐이다: `(:PdmItem)-[:OF_PART]->(:Part)`.
 
@@ -204,3 +206,19 @@ OPMS 에는 조립품 · 가공품 분류와 등록 경로가 없어 판 · 모�
 - **올리는 시점**: 승인(`POST /changes/{id}/approve`)이 성공한 **뒤** 서비스가 훅을 부른다. 정본(승인된 지시 · 새 개정)은 이미 확정이고 그래프는 파생 복제본이라, **발행이 실패해도 승인은 되돌리지 않는다**(감사 기록에 `change.graph_publish_failed`, 성공하면 `change.graph_published` 와 쓴 개수). 훅은 **기본으로 꺼져 있다**: `PDM_GRAPH_PUBLISH=1` 이고 `PDM_NEO4J_URI` 가 있을 때만 켜지며(접속 정보는 `PDM_NEO4J_USER` · `PDM_NEO4J_PASSWORD` 환경변수로만 받고 출력하지 않는다), 드라이버는 처음 올릴 때 만든다.
 - **다시 올리기(재시도)**: 서비스 `publish_to_graph(session, code)`(승인자 · 관리자, 승인 전이면 409 `CHANGE_NOT_APPROVED`, 훅이 없으면 503 `GRAPH_NOT_CONFIGURED`) 또는 CLI `onto-pdm graph publish-change CO-… --fixture brk-m8 --variant sc2`. 스키마가 없으면 먼저 `onto-pdm graph init`(`changes-schema.cypher` 포함).
 - **아직 없는 것**: 승인과 같은 트랜잭션의 `outbox`(`aggregate = 'change_order'`)로 보내는 경로 — PG 저장소가 연결돼야 한다. CLI 는 PG 저장소가 없어 `--fixture` 일 때만 지시를 읽는다.
+
+## 10. 조립 규칙 라벨 (`:AssemblyRule` 어휘 v1)
+
+설계: [assembly-rule-ontology.md](assembly-rule-ontology.md) · OPMS에 보내는 요청서 초안: [opms-request-assembly-rule-vocab.md](opms-request-assembly-rule-vocab.md). 앞 장들과 같은 원칙이다: OPMS 라벨에는 쓰지 않고, PDM 소유 라벨은 PDM만 쓰고 지우고, 존재 · 타입 규칙은 검사 쿼리가 한다.
+
+| 소유 | 라벨 | 고유 키 | 메모 |
+|---|---|---|---|
+| PDM (새) | `AssemblyRule` | `rule_id` | `rules/*.yaml`의 규칙 하나. 정본은 파일이고 그래프는 발행 사본 |
+| PDM (새) | `AssemblyOperation` · `AssemblyTool` | `code` · `tool_id` | 공정 트리(`SUBOPERATION_OF`) · 공구 |
+| PDM (새) | `RuleParameter` · `RuleCaution` | `param_key` · `caution_key` | 값(표의 행은 `row_key`) · 주의. 키는 `<rule_id>\|…` 꼴 |
+
+관계(요약): `(AssemblyRule)-[:OF_OPERATION]->(AssemblyOperation)` · `[:APPLIES_TO_CLASS]->(:Class)`(**대상은 OPMS 소유, 읽기만**) · `[:REQUIRES_TOOL]->(AssemblyTool)` · `[:HAS_PARAMETER]->(RuleParameter)` · `[:HAS_CAUTION]->(RuleCaution)`, `(AssemblyOperation)-[:SUBOPERATION_OF]->(AssemblyOperation)`.
+
+- 규칙이 가리키는 `:Class`가 OPMS에 없으면 발행기는 쓰기 전에 `class_missing`으로 멈춘다(`part_missing`과 같은 방식).
+- 상속(볼트 규칙이 자손 분류에도 걸림)은 저장하지 않고 질의가 `SUBCLASS_OF*0..`로 따라간다.
+- 이 어휘의 정의를 OPMS가 맡아 줄지는 요청서 답을 기다리는 중이다. 거절돼도 그대로 쓴다.

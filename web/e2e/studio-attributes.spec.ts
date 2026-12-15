@@ -38,9 +38,9 @@ test('속성 후보: 부품을 고르면 CAD 에서 뽑은 후보가 보이고, 
   expect(errors).toEqual([]);
 });
 
-test('사양서 올리기 · BOM 올리기는 없다 (CAD 올리기만 있다)', async ({ page }) => {
+test('사양서 올리기 · BOM 올리기는 없다 (CAD 등록만 있다)', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: /CAD 올리기/ }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /CAD 등록|CAD 올리기/ }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: /사양서 올리기/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /BOM 올리기/ })).toHaveCount(0);
   await expect(page.locator('input[aria-label="사양서 파일"]')).toHaveCount(0);

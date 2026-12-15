@@ -13,6 +13,18 @@ CAD 파일 · 사양서 · 설명서 · BOM을 **품번** 기준으로 묶어 �
 | 파일 보관소 | [server/files-server.mjs](server/files-server.mjs) | 올린 CAD · BOM · 사양서 원본을 DB 밖에 따로 보관. OPMS와 폴더를 나눈다 ([아래](#파일-보관소)) |
 | 설계 문서 | [docs/](docs/) | PDM, 통합 품번 · 온톨로지 · 분류 에이전트 |
 
+## 화면
+
+<p align="center"><img src="docs/images/studio.png" alt="CAD 스튜디오" width="900" /></p>
+
+**CAD 스튜디오(메인 `/`)** — CAD를 올리면 조립 구조에서 제조 순서를 나누고, 홀로그램 분해도 위에서 단계와 부품을 고른다. 오른쪽은 제조 순서와 부품의 온톨로지 · 속성 후보다. 보유 품번 매칭과 온톨로지 그래프는 OPMS(Neo4j)에 연결됐을 때 채워진다(위 캡처는 연결 전).
+
+<p align="center"><img src="docs/images/rules.png" alt="조립 규칙" width="900" /></p>
+
+**조립 규칙(`/rules`)** — PDM 규칙집(`rules/*.yaml`)의 규칙을 공정 · 분류 · 역할 · 출처별로 찾고, 값마다 출처 배지(사용설명서 쪽 번호 · CAD 추정 · 근거 없음 · 작성 필요)를 본다.
+
+시연 순서와 영상: [docs/demo-scenario.md](docs/demo-scenario.md) · `docs/demo/onto-pdm-demo.mp4`. 캡처를 다시 만들려면 `node tools/dev-pdm.mjs`로 서버를 띄운 뒤 `node tools/screenshots.mjs`를 실행한다.
+
 ## Quick Start
 
 준비물: Node.js 20.19 이상(또는 22.12 이상), pnpm 12. 테스트까지 하려면 Python 3(3.12에서 확인).

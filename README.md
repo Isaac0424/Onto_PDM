@@ -1,15 +1,119 @@
+<div align="center">
+
 # Onto PDM
 
-CAD 파일 · 사양서 · 설명서 · BOM을 **품번** 기준으로 묶어 관리하는 PDM이에요. 승인된 데이터는 ERP · MES가 보는 통합 DB와 GraphDB 온톨로지로 공개하고, 3D 분해도 뷰어(explode-studio)로 부품을 확인해요.
+**품번 하나로 CAD · 사양서 · 설명서 · BOM을 묶고, 승인된 데이터를 ERP · MES · GraphDB 온톨로지로 내보내는 PDM**
+
+[![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)](web/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)](web/)
+[![Vite](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)](web/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15%2B-4169e1?logo=postgresql&logoColor=white)](db/)
+[![GraphDB](https://img.shields.io/badge/GraphDB-OWL%202%20RL%20%2B%20SHACL-5b4b8a)](ontology/)
+[![three.js](https://img.shields.io/badge/three.js-0.147-000000?logo=threedotjs&logoColor=white)](src/)
+[![pnpm](https://img.shields.io/badge/pnpm-12-f69220?logo=pnpm&logoColor=white)](#quick-start)
+
+<img src="docs/images/items.png" alt="품목 목록 화면" width="900" />
+
+</div>
+
+---
+
+## 한눈에 보기
 
 | 구성 | 위치 | 상태 |
 |---|---|---|
-| PDM 웹 화면 | [web/](web/) | React + TypeScript + Vite. 지금은 목(mock) 데이터로 동작 |
-| DB 스키마 · 권한 | [db/](db/) | PostgreSQL 15 이상. 테스트 포함 |
-| 온톨로지 · 검사 규칙 | [ontology/](ontology/) | GraphDB용 TBox, SHACL, 예시 데이터. 검사 스크립트 포함 |
-| 3D 분해도 뷰어 | [src/](src/) | explode-studio 라이브러리. 웹 화면의 3D 탭이 이걸 쓴다 ([아래](#분해도-스튜디오-explode-studio)) |
-| AI 이름 · 설명 서버 | [server/](server/) | Claude API를 부르는 예제 서버 (선택) |
-| 설계 문서 | [docs/](docs/) | PDM, 통합 품번 · 온톨로지 · 분류 에이전트 |
+| 🖥️ PDM 웹 화면 | [web/](web/) | React + TypeScript + Vite. 지금은 목(mock) 데이터로 동작 |
+| 🗄️ DB 스키마 · 권한 | [db/](db/) | PostgreSQL 15 이상. 테스트 포함 |
+| 🧠 온톨로지 · 검사 규칙 | [ontology/](ontology/) | GraphDB용 TBox, SHACL, 예시 데이터. 검사 스크립트 포함 |
+| 🧊 3D 분해도 뷰어 | [src/](src/) | explode-studio 라이브러리. 웹 화면의 3D 탭이 이걸 쓴다 ([아래](#분해도-스튜디오-explode-studio)) |
+| 🤖 AI 이름 · 설명 서버 | [server/](server/) | Claude API를 부르는 예제 서버 (선택) |
+| 📄 설계 문서 | [docs/](docs/) | PDM, 통합 품번 · 온톨로지 · 분류 에이전트 |
+
+```mermaid
+flowchart LR
+  subgraph 입력
+    CAD[CAD · STEP]
+    DOC[사양서 · 설명서]
+    BOM[BOM]
+  end
+  subgraph PDM["Onto PDM"]
+    WEB[웹 화면<br/>등록 요청 → 승인 → 품번 발급]
+    PG[(PostgreSQL<br/>품목 · 리비전 · BOM · 문서)]
+    OUT[발행 대기열<br/>outbox]
+    AGENT[분류 에이전트<br/>분류 제안]
+  end
+  subgraph 공개
+    ERP[ERP · MES]
+    GDB[(GraphDB<br/>온톨로지)]
+  end
+  CAD & DOC & BOM --> WEB --> PG --> OUT --> GDB
+  PG --> ERP
+  CAD & DOC & BOM -.-> AGENT -.-> WEB
+```
+
+## 화면 둘러보기
+
+목 데이터는 설명용 협동로봇 예시(HCR3A · HCR5A)예요. 실제 품번 · 공급사 · 문서가 아니에요.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/item-bom.png" alt="BOM 정전개" />
+      <br /><b>BOM 정전개</b><br />
+      <sub>도면 번호 · 총수량 · 하위 리비전. 생산 보기(최신 승인본) / 설계 보기 전환</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/item-viewer.png" alt="3D 분해도 뷰어" />
+      <br /><b>3D 분해도</b><br />
+      <sub>조립 구조를 따라 분해 모션. 층 · 부품 목록과 도면 번호가 연동</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/images/item-docs.png" alt="문서 · 근거 구절" />
+      <br /><b>문서 · 근거 구절</b><br />
+      <sub>연결된 사양서 · 설명서에서 찾은 정의와 결합 대상별 조립 · 분해 절차</sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/request-new.png" alt="새 등록 요청" />
+      <br /><b>등록 요청</b><br />
+      <sub>임시저장(빈 칸 허용) → 제출. 별칭이 기존 식별자와 겹치면 승인이 거부</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/images/admin-requests.png" alt="등록 요청 검토" />
+      <br /><b>등록 요청 검토 (관리자)</b><br />
+      <sub>중복 후보를 보고 승인하면 대표 품번과 첫 리비전 R00이 발급</sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/admin-proposals.png" alt="분류 제안 검토" />
+      <br /><b>분류 제안 검토 (관리자)</b><br />
+      <sub>분류 에이전트가 찾은 새 분류를 승인 · 기존 분류에 합치기 · 거절</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/images/admin-publish.png" alt="그래프 발행 상태" />
+      <br /><b>그래프 발행 상태 (관리자)</b><br />
+      <sub>승인과 같은 트랜잭션에 기록된 outbox를 발행기가 GraphDB에 반영</sub>
+    </td>
+    <td align="center">
+      <img src="docs/images/mobile-bom.png" alt="모바일 화면" height="420" />
+      <br /><b>모바일 (390px)</b><br />
+      <sub>모든 화면이 가로로 넘치지 않도록 E2E로 확인</sub>
+    </td>
+  </tr>
+</table>
+
+| 경로 | 화면 |
+|---|---|
+| `/items`, `/items/:품번` | 품목 목록 · 상세 (개요 · BOM · 사용처 · 문서 · 3D · 이력) |
+| `/products` | 제품과 최상위 조립품 |
+| `/requests`, `/requests/new`, `/requests/:id` | 내 등록 요청. 임시저장 → 제출 |
+| `/admin/requests` | 등록 요청 승인(품번 발급) · 반려 |
+| `/admin/proposals` | 분류 제안 승인 · 합치기 · 거절 |
+| `/admin/publish` | 그래프 발행 대기열(outbox) 상태 |
 
 ## Quick Start
 
@@ -50,7 +154,10 @@ pnpm dev             # http://localhost:5173
 | DB + 실제 서버 · 동시성 | `db/` | `PGTEST_URL=… pnpm test` | PostgreSQL 15 이상, 슈퍼유저 계정 |
 | 온톨로지 | 저장소 루트 | `python ontology/tests/check_ontology.py` | Python 패키지 설치 (아래) |
 
-**웹**: 단위 · 화면 테스트는 목 API의 권한 규칙과 주요 화면을 확인해요. E2E는 다음을 확인해요.
+<details>
+<summary><b>웹</b> — 단위 · 화면 테스트와 E2E</summary>
+
+단위 · 화면 테스트는 목 API의 권한 규칙과 주요 화면을 확인해요. E2E는 다음을 확인해요.
 
 - 모든 화면이 오류 없이 열린다
 - 3D 뷰어가 그려진다
@@ -65,7 +172,12 @@ pnpm test
 pnpm e2e
 ```
 
-**DB**: 기본은 PGlite에서 스키마 기능과 권한을 확인해요. 실제 PostgreSQL 서버 주소를 주면 같은 테스트를 서버에서도 돌리고, 연결 두 개가 필요한 **동시성 테스트**(순환 BOM · 승인 중 변경 · 삭제 경쟁)도 돌려요.
+</details>
+
+<details>
+<summary><b>DB</b> — PGlite와 실제 PostgreSQL</summary>
+
+기본은 PGlite에서 스키마 기능과 권한을 확인해요. 실제 PostgreSQL 서버 주소를 주면 같은 테스트를 서버에서도 돌리고, 연결 두 개가 필요한 **동시성 테스트**(순환 BOM · 승인 중 변경 · 삭제 경쟁)도 돌려요.
 
 - 서버에는 임시 DB를 만들었다가 끝나면 지워요.
 - `roles.sql`의 역할은 서버 전체에 만들어지므로 **테스트용 서버**에서만 돌려요.
@@ -81,7 +193,12 @@ PGTEST_URL=postgres://postgres@localhost:5432/postgres pnpm test       # + 실�
 $env:PGTEST_URL = "postgres://postgres:비밀번호@localhost:5432/postgres"; pnpm test   # PowerShell
 ```
 
-**온톨로지**: SHACL 데이터 규칙, 분류 제안 규칙, OWL 2 RL 추론 질의를 확인해요. `--qudt`를 붙이면 QUDT 공개본(v3.5.3)을 `ontology/.cache/`에 받아 단위와 IEC 단위 IRDI까지 대조해요.
+</details>
+
+<details>
+<summary><b>온톨로지</b> — SHACL · 분류 제안 규칙 · OWL 2 RL 추론</summary>
+
+SHACL 데이터 규칙, 분류 제안 규칙, OWL 2 RL 추론 질의를 확인해요. `--qudt`를 붙이면 QUDT 공개본(v3.5.3)을 `ontology/.cache/`에 받아 단위와 IEC 단위 IRDI까지 대조해요.
 
 ```bash
 python -m venv .venv
@@ -89,6 +206,8 @@ python -m venv .venv
 .venv/Scripts/python ontology/tests/check_ontology.py
 .venv/Scripts/python ontology/tests/check_ontology.py --qudt
 ```
+
+</details>
 
 ## 데이터베이스 설치
 
@@ -127,12 +246,13 @@ db/               PostgreSQL 스키마(schema.sql) · 접근 권한(roles.sql)
 ontology/         GraphDB용 핵심 온톨로지(core.ttl) · SHACL 규칙 · 예시 데이터
   tests/          온톨로지 검사 스크립트
 docs/             PDM · 통합 품번 · 온톨로지 · 분류 에이전트 설계 문서
+  images/         README 캡처 화면
 standards/        ECLASS · IEC CDD 원본을 두는 곳 (git 제외, README만 올림)
 src/              explode-studio (3D 분해도 뷰어) — 아래 절 참고
 assets/occt/      STEP · IGES 해석기 (occt-import-js, WebAssembly 약 7.6MB) + 라이선스
 examples/         explode-studio 예제 (vanilla HTML, React)
 server/           AI 호출용 Node 서버 예제 (Claude API)
-tools/            explode-studio 소스 생성 스크립트
+tools/            explode-studio 소스 생성 · README 캡처 스크립트
 ```
 
 ## 설계 문서와 표준
@@ -144,6 +264,10 @@ tools/            explode-studio 소스 생성 스크립트
 ---
 
 ## 분해도 스튜디오 (explode-studio)
+
+<div align="center">
+<img src="docs/images/item-viewer.png" alt="분해도 스튜디오" width="800" />
+</div>
 
 CAD 파일(STEP · IGES · STL · OBJ · GLB)을 올리면 3D로 띄우고, 조립 구조를 따라 분해 모션으로 보여 주는 웹 컴포넌트예요. claude.ai에서 쓰던 "분해도 스튜디오"와 **같은 코드**에서 만들어져서 기능이 똑같아요.
 
@@ -176,7 +300,8 @@ pnpm add three@0.147.0          # 0.147 이상이면 동작해요 (테스트는 
 
 ### 사용
 
-#### 순수 JavaScript
+<details open>
+<summary><b>순수 JavaScript</b></summary>
 
 ```js
 import { mountExplodeStudio } from 'explode-studio';
@@ -191,7 +316,10 @@ studio.explode();
 studio.on('select', d => console.log(d.name));
 ```
 
-#### React
+</details>
+
+<details>
+<summary><b>React</b></summary>
 
 ```jsx
 import ExplodeStudio from './ExplodeStudio';   // examples/react/ExplodeStudio.jsx
@@ -200,12 +328,17 @@ import ExplodeStudio from './ExplodeStudio';   // examples/react/ExplodeStudio.j
                onReady={api => api.loadUrl('/models/robot.stp')} />
 ```
 
-#### Vue
+</details>
+
+<details>
+<summary><b>Vue</b></summary>
 
 ```js
 onMounted(() => { api = mountExplodeStudio(el.value, { assetsBase: '/occt/' }); });
 onBeforeUnmount(() => api.destroy());
 ```
+
+</details>
 
 ### 옵션
 
@@ -272,4 +405,16 @@ ANTHROPIC_API_KEY=sk-ant-... ALLOW_ORIGIN=https://your.site node claude-endpoint
 
 ```bash
 python3 tools/build_module.py <occt-import-js dist 폴더>
+```
+
+---
+
+## 캡처 화면 다시 만들기
+
+`docs/images/`의 캡처는 [tools/screenshots.mjs](tools/screenshots.mjs)가 Playwright로 찍어요. 화면을 고친 뒤 `web/` 안에서 실행하면 같은 화면이 다시 만들어져요.
+
+```bash
+cd web
+node node_modules/vite/bin/vite.js --port 5174 --strictPort    # 다른 터미널에서
+node ../tools/screenshots.mjs
 ```

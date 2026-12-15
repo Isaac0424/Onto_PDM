@@ -1,16 +1,13 @@
-import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { createMockApi } from './api/mock/mockApi';
 import { App } from './App';
 import { SessionProvider } from './session';
 
-function renderApp(path: string, session = { userId: 1, adminMode: true }) {
-  window.localStorage.setItem('onto-pdm-session', JSON.stringify(session));
-  const api = createMockApi(() => JSON.parse(window.localStorage.getItem('onto-pdm-session')!));
+// 가짜 데이터가 없다: SessionProvider 의 기본 API 는 비어 있는 구현이라, 데이터가 필요한 화면은 "OPMS 에 연결되면 표시돼요"라고 말한다.
+function renderApp(path: string) {
   return render(
-    <SessionProvider api={api}>
+    <SessionProvider>
       <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>
@@ -19,38 +16,39 @@ function renderApp(path: string, session = { userId: 1, adminMode: true }) {
 }
 
 describe('화면', () => {
-  it('품목 목록과 별칭 검색', async () => {
-    renderApp('/items?q=BLT-0038');
-    const table = await screen.findByRole('table', { name: '품목 목록' });
-    expect(within(table).getByText('P0000001')).toBeInTheDocument();
-    expect(within(table).queryByText('P0000002')).not.toBeInTheDocument();
+  // 관리 기능(품목 관리 · BOM 가져오기 · 등록 요청 · 관리자 화면)은 사용자 지시로 삭제했다
+  it.each(['/items', '/items/P-00000000001', '/requests', '/requests/new', '/bom-import', '/admin/requests', '/admin/proposals', '/admin/publish'])(
+    '삭제된 관리 화면 %s 는 열리지 않는다',
+    async path => {
+      renderApp(path);
+      expect(await screen.findByText(/없는 화면입니다/)).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['/rules', '조립 규칙', '조립 규칙이 없어요'],
+    ['/rules/SP-FAS-01', '조립 규칙', '조립 규칙이 없어요'],
+    ['/mes', '작업 표준', '작업 표준을 만들 데이터가 없어요'],
+    ['/products', '제품', '제품 데이터가 없어요'],
+  ])('데이터를 읽어 올 곳이 없으면 %s 는 가짜 데이터 대신 연결 안내를 보인다 (오류가 아니다)', async (path, heading, title) => {
+    renderApp(path);
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    const note = await screen.findByRole('status', { name: 'OPMS 연결 안내' });
+    expect(note).toHaveTextContent(title);
+    expect(note).toHaveTextContent('연결되면');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(note.innerHTML).not.toMatch(/red|danger|#dc2626/i);                                  // 진짜 오류가 아니므로 빨강을 쓰지 않는다
   });
 
-  it('엔지니어에게는 관리자 메뉴가 없고, 관리자 화면은 막힌다', async () => {
-    renderApp('/admin/requests', { userId: 2, adminMode: true });
-    expect(await screen.findByText(/관리자 모드에서만 볼 수 있습니다/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '등록 요청 검토' })).not.toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: /관리자 모드/ })).toBeDisabled();
+  it('제품 연결 그래프도 제품을 못 찾았다는 경고가 아니라 연결 안내를 보인다', async () => {
+    renderApp('/products/HCR3A');
+    expect(await screen.findByRole('status', { name: 'OPMS 연결 안내' })).toHaveTextContent('제품 연결 그래프를 그릴 데이터가 없어요');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('품목 상세의 BOM 트리와 총수량', async () => {
-    const user = userEvent.setup();
-    renderApp('/items/P0000100?tab=bom');
-    const bom = await screen.findByRole('table', { name: 'BOM' });
-    expect(within(bom).getAllByText('P0000001').length).toBe(2);       // J1 · J2 모듈 아래 볼트
-    await user.click(screen.getByRole('button', { name: '모두 접기' }));
-    expect(within(bom).queryByText('P0000001')).not.toBeInTheDocument();
-  });
-
-  it('새 등록 요청: 임시저장 → 제출', async () => {
-    const user = userEvent.setup();
-    const { unmount } = renderApp('/requests/new', { userId: 2, adminMode: false });
-    await user.type(await screen.findByLabelText(/이름 \(원래 이름\)/), 'Spacer 3mm');
-    await user.selectOptions(screen.getByLabelText(/^분류/), 'cls:C0100');
-    await user.click(screen.getByRole('button', { name: '임시저장' }));
-    expect(await screen.findByText(/임시저장했습니다/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '제출' }));
-    expect(await screen.findByText(/관리자 모드에서 검토 중입니다/)).toBeInTheDocument();
-    unmount();
+  it('데모 데이터의 흔적이 화면에 없다 (온토전자 · HCR3A 제품 이름 · 가짜 품번)', async () => {
+    renderApp('/products');
+    await screen.findByRole('status', { name: 'OPMS 연결 안내' });
+    expect(document.body.textContent).not.toMatch(/온토전자|협동로봇 3 kg|P-0000000010/);
   });
 });
